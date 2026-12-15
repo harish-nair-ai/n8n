@@ -1,4 +1,4 @@
-import type { ExecutionMode, TriggerOutputs, WorkflowGraph } from '@n8n/engine';
+import type { ExecutionMode, SeededSteps, TriggerOutputs, WorkflowGraph } from '@n8n/engine';
 import { WorkflowExecution, WorkflowStepExecution } from '@n8n/engine';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
 import { ExecuteWorkflow } from 'n8n-nodes-base/dist/nodes/ExecuteWorkflow/ExecuteWorkflow/ExecuteWorkflow.node';
@@ -329,6 +329,8 @@ export const acceptanceRuntime = (nodeTypes = realNodeTypes) =>
 type RunOptions = {
 	/** Resolves the sub-workflows the run calls, as the control plane would. */
 	resolveSubWorkflow?: SubWorkflowResolver;
+	/** The outputs of the steps that the run does not run, as for pinned nodes. */
+	seededSteps?: SeededSteps;
 };
 
 export function makeRunWorkflow(getRuntime: () => EngineTestRuntime) {
@@ -354,13 +356,14 @@ export function makeStartWorkflow(getRuntime: () => EngineTestRuntime) {
 		graph: WorkflowGraph,
 		triggerOutputs: TriggerOutputs | null,
 		mode?: ExecutionMode,
-		{ resolveSubWorkflow }: RunOptions = {},
+		{ resolveSubWorkflow, seededSteps }: RunOptions = {},
 	) {
 		const engine = getRuntime();
 		const start = await engine.startExecution({
 			workflowId: 'wf-m1',
 			graph,
 			triggerOutputs,
+			seededSteps,
 			mode,
 			// the v1 mode of an unattended run is `trigger`
 			callerContext: { hostMode: mode === 'manual' ? 'manual' : 'trigger' },
