@@ -109,6 +109,8 @@ describe('WorkflowTriggerLeaseHolder', () => {
 			startExecution,
 			getExecution: vi.fn(),
 			getExecutionProgress: vi.fn(),
+			getStep: vi.fn(),
+			getStepJournal: vi.fn(),
 			searchExecutions: vi.fn(),
 			findLatestExecution: vi.fn(),
 			cancelExecution: vi.fn(),

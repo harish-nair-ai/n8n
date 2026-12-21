@@ -160,7 +160,9 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 
 		if (response.statusCode === 404) return undefined;
 
-		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+		if (response.statusCode >= 300) {
+			throw this.toReadError('the step', response.statusCode, response.body);
+		}
 
 		return response.body as StepDetail;
 	}
@@ -183,7 +185,9 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 			disableFollowRedirect: true,
 		});
 
-		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+		if (response.statusCode >= 300) {
+			throw this.toReadError('the step journal', response.statusCode, response.body);
+		}
 
 		return (response.body as StepJournalResponse).entries;
 	}
@@ -306,6 +310,20 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 			);
 		}
 		return parsed.data.status;
+	}
+
+	/**
+	 * Maps the failure of a step read. `toError` maps a 400 or a 501 to a refused
+	 * start, but a read route uses them for a bad step id or query.
+	 */
+	private toReadError(subject: string, statusCode: number, body: unknown): OperationalError {
+		const { error, reason } = this.parseErrorResponse(body);
+		const detail = reason ?? error;
+		const suffix = detail ? `: ${detail}` : '';
+
+		if (statusCode === 400)
+			return new OperationalError(`Engine refused to read ${subject}${suffix}`);
+		return new OperationalError(`Engine responded with ${statusCode}${suffix}`);
 	}
 
 	private toError(statusCode: number, body: unknown): Error {
