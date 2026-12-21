@@ -703,6 +703,28 @@ describe('toV1RunsByNodeId', () => {
 		});
 	});
 
+	it('reports a step that waits for the actions of its round as running, as the full read does', () => {
+		const steps = [
+			stepProgress(),
+			stepProgress({ id: 'step-2', nodeId: 's', status: 'waiting', awaitsActions: true }),
+			stepProgress({ id: 'step-3', nodeId: 'x', status: 'waiting', awaitsActions: false }),
+		];
+
+		const byNodeId = toV1RunsByNodeId({ steps, subExecutions: [] });
+		const byName = toV1RunExecutionData(
+			graph,
+			steps.map((s) => step(s)),
+		).resultData.runData;
+
+		expect(byNodeId.s[0].executionStatus).toBe('running');
+		expect(byNodeId.x[0].executionStatus).toBe('waiting');
+		expect(Object.values(byName).map((runs) => runs[0].executionStatus)).toEqual([
+			'success',
+			'running',
+			'waiting',
+		]);
+	});
+
 	it.each<StepStatus>(['queued', 'cancelled', 'skipped'])(
 		'reports no run for a %s step, as the full read does',
 		(status) => {

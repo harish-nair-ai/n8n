@@ -40,6 +40,13 @@ const ACTION_CONTEXT_OF_STEP = `(
 )`;
 
 /**
+ * True when the step waits for the actions of its round, such as the tool calls
+ * of an agent. Such a step still runs. A step with `wait_declaration.round`
+ * waits only for its actions, while other waits declare no round.
+ */
+const AWAITS_ACTIONS = "(step.status = 'waiting' AND step.wait_declaration -> 'round' IS NOT NULL)";
+
+/**
  * One row of `step` as a `StepView`. Built as JSON, so the timestamps come
  * back as ISO 8601 strings.
  */
@@ -53,6 +60,7 @@ const STEP_VIEW = `json_build_object(
 	'position', step.position,
 	'actionContext', ${ACTION_CONTEXT_OF_STEP},
 	'status', step.status,
+	'awaitsActions', ${AWAITS_ACTIONS},
 	'outputs', step.outputs,
 	'outputSources', step.output_sources,
 	'error', step.error,
@@ -278,6 +286,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 							'nodeId', step.node_id,
 							'iteration', step.iteration,
 							'status', step.status,
+							'awaitsActions', ${AWAITS_ACTIONS},
 							'createdAt', step.created_at,
 							'updatedAt', step.updated_at
 						)

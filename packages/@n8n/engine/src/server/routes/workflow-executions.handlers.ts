@@ -179,6 +179,7 @@ function toStepDetail(record: StepView): StepDetail {
 		position: record.position,
 		actionContext: record.actionContext,
 		status: record.status,
+		awaitsActions: record.awaitsActions,
 		outputs: record.outputs,
 		outputSources: record.outputSources,
 		error: record.error,

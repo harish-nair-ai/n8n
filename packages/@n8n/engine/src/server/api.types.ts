@@ -139,6 +139,12 @@ export interface StepProgressDetail {
 	nodeId: string;
 	iteration: number;
 	status: StepStatus;
+	/**
+	 * True when the step is `waiting` only for the actions of its round, such as
+	 * the tool calls of an agent. The step still runs. A data plane older than
+	 * this field does not send it.
+	 */
+	awaitsActions?: boolean;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -177,6 +183,8 @@ export interface StepDetail {
 	/** The context of the action, as the declaring step wrote it. `null` for a graph step. */
 	actionContext?: JsonValue | null;
 	status: StepStatus;
+	/** See `StepProgressDetail.awaitsActions`. */
+	awaitsActions?: boolean;
 	outputs: StepSlots | null;
 	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
 	outputSources: StepOutputSources | null;

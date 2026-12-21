@@ -1189,6 +1189,7 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 					nodeId: 'a',
 					iteration: 0,
 					status: 'completed',
+					awaitsActions: false,
 					createdAt: expect.any(String),
 					updatedAt: expect.any(String),
 				},
@@ -1197,6 +1198,7 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 					nodeId: 'b',
 					iteration: 0,
 					status: 'running',
+					awaitsActions: false,
 					createdAt: expect.any(String),
 					updatedAt: expect.any(String),
 				},
@@ -1239,6 +1241,12 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 		}
 		await createStep({
 			executionId,
+			nodeId: 'round',
+			status: 'waiting',
+			waitDeclaration: { round: 0 },
+		});
+		await createStep({
+			executionId,
 			nodeId: 'loop',
 			kind: 'spawned',
 			declaringStepId: loop,
@@ -1263,18 +1271,19 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 		// The steps can have the same creation time, so do not examine the order
 		// of the graph steps against the spawned step.
 		expect(fullSteps.map(({ kind }) => kind).sort()).toEqual([
-			...Array(7).fill('graph'),
+			...Array(8).fill('graph'),
 			'spawned',
 		]);
-		expect(progressBody.steps).toHaveLength(7);
+		expect(progressBody.steps).toHaveLength(8);
 		expect(progressBody.steps).toEqual(
 			fullSteps
 				.filter(({ kind }) => kind === 'graph')
-				.map(({ id, nodeId, iteration, status, createdAt, updatedAt }) => ({
+				.map(({ id, nodeId, iteration, status, awaitsActions, createdAt, updatedAt }) => ({
 					id,
 					nodeId,
 					iteration,
 					status,
+					awaitsActions,
 					createdAt,
 					updatedAt,
 				})),

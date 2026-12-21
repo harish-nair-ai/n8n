@@ -114,6 +114,8 @@ export interface StepView {
 	 */
 	actionContext: JsonValue | null;
 	status: StepStatus;
+	/** True when the step is `waiting` only for the actions of its round. It still runs. */
+	awaitsActions: boolean;
 	/** Outputs of a completed step, indexed by output slot; `null` until it completes. */
 	outputs: StepSlots | null;
 	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
@@ -175,6 +177,8 @@ export interface StepProgressView {
 	nodeId: string;
 	iteration: number;
 	status: StepStatus;
+	/** True when the step is `waiting` only for the actions of its round. It still runs. */
+	awaitsActions: boolean;
 	createdAt: string;
 	updatedAt: string;
 }
