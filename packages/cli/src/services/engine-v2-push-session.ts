@@ -16,10 +16,11 @@ export class EngineV2StepRun {
 	/** Whether the step is reported as waiting and has not resumed since. */
 	waiting = false;
 	/**
-	 * The node and the run index that the sub-node runs of this step show
-	 * under. A sub-node run gets it when it first reports.
+	 * The node and the run index of this run in the editor. The calls of the
+	 * run show under it. A graph step run gets it when it starts, a sub-node
+	 * run when it first reports.
 	 */
-	parent?: ParentRun;
+	nodeRun?: ParentRun;
 	/** The sub-node of a tool call, a chat model call or a memory call. */
 	subNode?: string;
 	/** The call of a tool step, if the relay loaded it from the step record. */
@@ -85,4 +86,57 @@ export class EngineV2PushSession {
 		/** Cleared once emitted — the run data can be large. */
 		public start?: EngineV2RunStart,
 	) {}
+
+	nextSequenceNumber(): number {
+		return this.sequenceNumber++;
+	}
+
+	/** A run that no step tracks, such as the trigger's run. */
+	openRun(startTime: number): EngineV2StepRun {
+		return new EngineV2StepRun(this.nextExecutionIndex++, startTime);
+	}
+
+	/** A run of a graph step, or of a tool step whose call is not known. */
+	openStepRun(
+		step: { stepId: string; nodeName: string; iteration: number },
+		startTime: number,
+	): EngineV2StepRun {
+		const run = this.openRun(startTime);
+		run.nodeRun = { name: step.nodeName, run: step.iteration };
+		this.steps.set(step.stepId, run);
+		return run;
+	}
+
+	/** A run of a sub-node. It gets its run index when it first reports. */
+	openSubNodeRun(subNode: string, startTime: number, source: ISourceData): EngineV2StepRun {
+		const run = this.openRun(startTime);
+		run.subNode = subNode;
+		run.source = [source];
+		return run;
+	}
+
+	/**
+	 * Gives a sub-node run its run index, before its first outcome or wait.
+	 * The editor adds the runs of a node in the order that they report, not
+	 * in the order that they start. Parallel calls of one tool can finish in
+	 * a different order, so the index of a call is the number of runs of the
+	 * sub-node that reported before it.
+	 */
+	assignNodeRun(run: EngineV2StepRun): void {
+		if (!run.subNode || run.nodeRun) return;
+		const index = this.subNodeRuns.get(run.subNode) ?? 0;
+		this.subNodeRuns.set(run.subNode, index + 1);
+		run.nodeRun = { name: run.subNode, run: index };
+	}
+
+	/**
+	 * The node run that the calls of a run show under. A sub-node run that has
+	 * not reported yet gets the index that {@link assignNodeRun} gives it next.
+	 * This holds because the relay sends the calls of a run just before its
+	 * outcome.
+	 */
+	callsShowUnder(run: EngineV2StepRun): ParentRun | undefined {
+		if (run.nodeRun || !run.subNode) return run.nodeRun;
+		return { name: run.subNode, run: this.subNodeRuns.get(run.subNode) ?? 0 };
+	}
 }
