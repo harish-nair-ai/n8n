@@ -922,7 +922,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(timeline()).toEqual(['nodeExecuteAfter AI Agent', 'nodeExecuteAfterData AI Agent']);
 		});
 
-		it('sends nothing for events queued behind a read after the execution ends', async () => {
+		it('sends nothing for events that wait for data-plane data when the execution ends first', async () => {
 			register();
 			holds([]);
 
@@ -942,7 +942,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			]);
 		});
 
-		it('keeps the order of the events when an event waits for a read', async () => {
+		it('keeps the order of the events when an event waits for data from the data plane', async () => {
 			register();
 			holds([], [modelCall('j2', 1, 300)]);
 

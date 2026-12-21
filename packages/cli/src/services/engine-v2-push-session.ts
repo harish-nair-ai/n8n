@@ -22,9 +22,9 @@ export class EngineV2StepRun {
 	parent?: ParentRun;
 	/** The sub-node of a tool call, a chat model call or a memory call. */
 	subNode?: string;
-	/** The call of a tool step, when the relay read it. */
+	/** The call of a tool step, if the relay loaded it from the step record. */
 	action?: V1Action;
-	/** The source of the run. No input lineage to report for a graph step. See CAT-4265. */
+	/** The source of the run. TODO(CAT-4265): add input lineage for graph steps. */
 	source: ISourceData[] = [];
 
 	constructor(
@@ -61,9 +61,11 @@ export class EngineV2PushSession {
 	 */
 	readonly subNodeRuns = new Map<string, number>();
 	/**
-	 * The events of this execution that are not relayed yet, as one chain. An
-	 * event that needs a read waits on it, so the editor gets the messages in
-	 * the order of the events. `undefined` when nothing waits.
+	 * The relay of the events that wait for an earlier event of this execution.
+	 * Some events need data from the data plane (journal entries or the step)
+	 * before the relay can send them. While such a load runs, all later events
+	 * of this execution wait, so the editor gets them in order. `undefined`
+	 * when no event waits.
 	 */
 	pending?: Promise<void>;
 	/** When the last lifecycle event for this execution arrived. */

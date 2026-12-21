@@ -40,8 +40,8 @@ type StepOutcome =
 /** What a `nodeExecuteAfter` message reports: an outcome, or a wait with none yet. */
 type StepReport = StepOutcome | { status: 'waiting' };
 
-/** What the relay read for an event. */
-type StepRead = { entries: StepJournalEntryDetail[]; step?: StepDetail };
+/** The data that the relay loaded from the data plane for an event. */
+type StepRead = { journalEntries: StepJournalEntryDetail[]; step?: StepDetail };
 
 /**
  * Relays engine lifecycle events to the editor as push messages.
@@ -67,8 +67,9 @@ export class EngineLifecycleEventPushRelay {
 	}
 
 	/**
-	 * Resolves when every event is relayed. An event that needs no read, with
-	 * no event before it that waits for a read, is relayed before this returns.
+	 * Resolves when every event is relayed. An event is relayed before this
+	 * returns when it needs no data from the data plane and no earlier event
+	 * of its execution still waits for such data.
 	 */
 	async relay(events: LifecycleEvent[]): Promise<void> {
 		const pending: Array<Promise<void>> = [];
@@ -83,7 +84,10 @@ export class EngineLifecycleEventPushRelay {
 		await Promise.all(pending);
 	}
 
-	/** Relays the event now, or after its read and the events of its execution that wait. */
+	/**
+	 * Relays the event now. If the event needs data from the data plane, or an
+	 * earlier event of its execution waits, it is relayed after them.
+	 */
 	private enqueue(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> | undefined {
 		const read = this.read(update);
 		if (!read && !session.pending) {
@@ -95,7 +99,8 @@ export class EngineLifecycleEventPushRelay {
 			// A terminal event before this one released the session: the editor has the end of the run.
 			if (this.registry.get(update.executionId) !== session) return;
 			// The calls go first, so the editor shows them under the agent before the agent ends.
-			if (found) this.isolate(update, () => this.sendJournalRuns(update, found.entries, session));
+			if (found)
+				this.isolate(update, () => this.sendJournalRuns(update, found.journalEntries, session));
 			this.isolate(update, () => this.relayOne(update, session, found?.step));
 		});
 		session.pending = relayed;
@@ -139,14 +144,14 @@ export class EngineLifecycleEventPushRelay {
 			journal ? this.dataPlane.getStepJournal(executionId, update.stepId, journal) : [],
 			readsStep ? this.dataPlane.getStep(executionId, update.stepId) : undefined,
 		]).then(
-			([entries, step]) => ({ entries, step }),
+			([journalEntries, step]) => ({ journalEntries, step }),
 			(error: unknown) => {
 				this.logger.error('Failed to read the agent runs of an engine v2 execution', {
 					executionId: update.executionId,
 					type: update.type,
 					error,
 				});
-				return { entries: [] };
+				return { journalEntries: [] };
 			},
 		);
 	}
@@ -299,7 +304,7 @@ export class EngineLifecycleEventPushRelay {
 
 	/**
 	 * Opens the run of the step. A tool call shows under its sub-node, with
-	 * the input that the read found. Without the call, the run shows as for a
+	 * the input from the step record. Without the call, the run shows as for a
 	 * graph step.
 	 */
 	private onStepStarted(update: StepUpdate, session: EngineV2PushSession, step?: StepDetail): void {
@@ -336,7 +341,7 @@ export class EngineLifecycleEventPushRelay {
 
 	/**
 	 * Reports the outcome of a step. A tool call that completed with no
-	 * outputs in the event takes them from the read.
+	 * outputs in the event takes them from the step record.
 	 */
 	private onStepOutcome(
 		update: StepOutcomeUpdate,
