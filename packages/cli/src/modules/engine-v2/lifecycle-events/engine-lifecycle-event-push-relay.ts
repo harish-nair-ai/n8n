@@ -10,6 +10,7 @@ import {
 	toJournalTaskData,
 	toToolCallData,
 	toToolSource,
+	type ParentRun,
 } from '@n8n/node-engine-compatibility';
 import type { ExecutionStatus, INodeExecutionData, ISourceData, ITaskData } from 'n8n-workflow';
 
@@ -161,7 +162,8 @@ export class EngineLifecycleEventPushRelay {
 		session: EngineV2PushSession,
 	): void {
 		for (const entry of entries) {
-			const parent = session.steps.get(entry.stepId)?.parent;
+			const step = session.steps.get(entry.stepId);
+			const parent = step && this.parentOf(step, session);
 			if (!parent || session.journalRuns.has(entry.id)) continue;
 			if (!isSubNodeRunJournalEntry(entry.payload)) continue;
 
@@ -171,6 +173,7 @@ export class EngineLifecycleEventPushRelay {
 			const run = this.newSubNodeRun(node, taskData.startTime, source, session);
 			session.journalRuns.add(entry.id);
 			this.sendNodeExecuteBefore(update.executionId, node, run, session);
+			this.takeSlot(run, session);
 			this.sendTaskData(update.executionId, node, session, {
 				...taskData,
 				executionIndex: run.executionIndex,
@@ -179,22 +182,42 @@ export class EngineLifecycleEventPushRelay {
 		}
 	}
 
-	/**
-	 * A new run of a sub-node. As in the read path, its run index is the
-	 * number of runs of the sub-node so far.
-	 */
+	/** A new run of a sub-node. It gets its run index when it first reports. */
 	private newSubNodeRun(
 		nodeName: string,
 		startTime: number,
 		source: ISourceData,
 		session: EngineV2PushSession,
 	): EngineV2StepRun {
-		const index = session.subNodeRuns.get(nodeName) ?? 0;
-		session.subNodeRuns.set(nodeName, index + 1);
 		const run = new EngineV2StepRun(session.nextExecutionIndex++, startTime);
-		run.parent = { name: nodeName, run: index };
+		run.subNode = nodeName;
 		run.source = [source];
 		return run;
+	}
+
+	/**
+	 * Gives a sub-node run its run index, before its first outcome or wait.
+	 * The editor adds the runs of a node in the order that they report, not
+	 * in the order that they start. Parallel calls of one tool can finish in
+	 * a different order, so the index of a call is the number of runs of the
+	 * sub-node that reported before it.
+	 */
+	private takeSlot(run: EngineV2StepRun, session: EngineV2PushSession): void {
+		if (!run.subNode || run.parent) return;
+		const index = session.subNodeRuns.get(run.subNode) ?? 0;
+		session.subNodeRuns.set(run.subNode, index + 1);
+		run.parent = { name: run.subNode, run: index };
+	}
+
+	/**
+	 * The node and the run index that the calls of a run show under. A
+	 * sub-node run that has not reported yet takes the next index of its
+	 * sub-node, as it does when it reports next. The calls that the run
+	 * wrote go out just before its outcome, so this index is the one it gets.
+	 */
+	private parentOf(run: EngineV2StepRun, session: EngineV2PushSession): ParentRun | undefined {
+		if (run.parent || !run.subNode) return run.parent;
+		return { name: run.subNode, run: session.subNodeRuns.get(run.subNode) ?? 0 };
 	}
 
 	private relayOne(update: LifecycleEvent, session: EngineV2PushSession, step?: StepDetail): void {
@@ -297,7 +320,8 @@ export class EngineLifecycleEventPushRelay {
 		if (known) return;
 
 		const action = isV1Action(step?.actionContext) ? step.actionContext : undefined;
-		const parent = update.spawnedBy && session.steps.get(update.spawnedBy.stepId)?.parent;
+		const declaring = update.spawnedBy && session.steps.get(update.spawnedBy.stepId);
+		const parent = declaring && this.parentOf(declaring, session);
 		let run: EngineV2StepRun;
 		if (action && parent) {
 			const source = toToolSource(parent, action, session.subNodeRuns);
@@ -424,6 +448,7 @@ export class EngineLifecycleEventPushRelay {
 	): void {
 		const { executionTime, report } = result;
 		const outputs = report.status === 'success' ? report.outputs : undefined;
+		this.takeSlot(run, session);
 
 		const taskData: ITaskData = {
 			startTime: run.startTime,

@@ -15,8 +15,13 @@ export class EngineV2StepRun {
 	settled = false;
 	/** Whether the step is reported as waiting and has not resumed since. */
 	waiting = false;
-	/** The node and the run index that the sub-node runs of this step show under. */
+	/**
+	 * The node and the run index that the sub-node runs of this step show
+	 * under. A sub-node run gets it when it first reports.
+	 */
 	parent?: ParentRun;
+	/** The sub-node of a tool call, a chat model call or a memory call. */
+	subNode?: string;
 	/** The call of a tool step, when the relay read it. */
 	action?: V1Action;
 	/** The source of the run. No input lineage to report for a graph step. See CAT-4265. */
@@ -49,7 +54,11 @@ export class EngineV2PushSession {
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** The ids of the journal entries whose chat model or memory call is reported. */
 	readonly journalRuns = new Set<string>();
-	/** The number of reported runs of each sub-node: tool calls, chat model and memory calls. */
+	/**
+	 * The number of runs of each sub-node that reported an outcome or a wait:
+	 * tool calls, chat model and memory calls. The editor stores the runs of
+	 * a node in this order.
+	 */
 	readonly subNodeRuns = new Map<string, number>();
 	/**
 	 * The events of this execution that are not relayed yet, as one chain. An

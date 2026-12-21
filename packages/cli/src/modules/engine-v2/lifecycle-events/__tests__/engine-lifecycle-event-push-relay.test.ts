@@ -886,8 +886,30 @@ describe('EngineLifecycleEventPushRelay', () => {
 				'nodeExecuteAfter Calculator',
 				'nodeExecuteAfterData Calculator',
 			]);
-			expect(dataOf('Model')).toEqual([
-				expect.objectContaining({ source: [{ previousNode: 'Calculator', previousNodeRun: 1 }] }),
+		});
+
+		it('shows the calls of parallel nested agents under the run index that the editor gives each tool run', async () => {
+			register();
+			holds(
+				[toolStep(0), toolStep(1)],
+				[
+					modelCall('j0', 0, 210, { stepId: 'tool-0', parentNode: 'Calculator' }),
+					modelCall('j1', 0, 220, { stepId: 'tool-1', parentNode: 'Calculator' }),
+				],
+			);
+
+			// The second call finishes first, so the editor stores it as run 0 of the tool.
+			await relay.relay([
+				agentStarted,
+				toolStarted(0),
+				toolStarted(1),
+				{ ...toolCompleted(1), journal: { attempt: 1, round: 0 } } as LifecycleEvent,
+				{ ...toolCompleted(0), journal: { attempt: 1, round: 0 } } as LifecycleEvent,
+			]);
+
+			expect(dataOf('Model').map((data) => [data.startTime, data.source])).toEqual([
+				[Date.parse(at(220)), [{ previousNode: 'Calculator', previousNodeRun: 0 }]],
+				[Date.parse(at(210)), [{ previousNode: 'Calculator', previousNodeRun: 1 }]],
 			]);
 		});
 
