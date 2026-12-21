@@ -116,7 +116,7 @@ export class EngineLifecycleEventPushRelay {
 				return this.onStepStarted(update, session, step);
 			case 'step:completed':
 			case 'step:failed':
-				return this.onStepOutcome(update, session, step);
+				return this.onStepOutcome(update, session);
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
 			case 'step:round-recorded':
@@ -218,18 +218,15 @@ export class EngineLifecycleEventPushRelay {
 	}
 
 	/**
-	 * Reports the outcome of a step. A tool call that completed with no
-	 * outputs in the event takes them from the step record.
+	 * Reports the outcome of a step. A completed step whose outputs were too
+	 * large for the event reports success without data. The editor gets the
+	 * data when it loads the execution at the end.
 	 */
-	private onStepOutcome(
-		update: StepOutcomeUpdate,
-		session: EngineV2PushSession,
-		step?: StepDetail,
-	): void {
+	private onStepOutcome(update: StepOutcomeUpdate, session: EngineV2PushSession): void {
 		const run = this.runFor(update, session);
 		if (run.settled) return;
 
-		const outputs = update.type === 'step:completed' ? (update.outputs ?? step?.outputs) : null;
+		const outputs = update.type === 'step:completed' ? update.outputs : undefined;
 		this.sendReport(update.executionId, this.nodeNameOf(update, run), run, session, {
 			executionTime: this.executionTimeOf(update, run),
 			report:

@@ -40,19 +40,20 @@ export class AgentRunReporter {
 	}
 
 	/**
-	 * Starts the loads that the event needs. Returns `undefined` when it needs none.
-	 * - The journal entries that the run of the step wrote. The event points to them.
-	 * - The step, for a spawned step that starts: the event has no tool input.
-	 * - The step, for a spawned step that completed without outputs in the event.
+	 * Loads from the data plane the data that the event does not carry.
+	 * Returns `undefined` when the event has all that the relay needs.
 	 *
-	 * A failed load is logged, and the event is relayed without it.
+	 * - Journal entries: when the event has a `journal` pointer, it loads the
+	 *   chat model calls and memory calls that the step wrote.
+	 * - Step record: when a spawned step (a tool call) starts, it loads the
+	 *   tool and its input.
+	 *
+	 * If a load fails, it logs the error and the relay sends the event without the data.
 	 */
 	load(update: LifecycleEvent): Promise<StepRead> | undefined {
 		if (!('stepId' in update)) return undefined;
 		const journal = 'journal' in update ? update.journal : undefined;
-		const readsStep =
-			update.spawnedBy !== undefined &&
-			(update.type === 'step:started' || (update.type === 'step:completed' && !update.outputs));
+		const readsStep = update.spawnedBy !== undefined && update.type === 'step:started';
 		if (!journal && !readsStep) return undefined;
 
 		const executionId = update.executionId as ExecutionIdV2;

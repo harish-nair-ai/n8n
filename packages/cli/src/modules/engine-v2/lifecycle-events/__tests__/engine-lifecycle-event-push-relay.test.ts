@@ -840,7 +840,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(logger.error).toHaveBeenCalled();
 		});
 
-		it('reads the outputs of a tool call when the event has none', async () => {
+		it('reports a tool call whose outputs the engine withheld as success without data, as for a graph step', async () => {
 			register();
 			holds([toolStep(0)]);
 			const { outputs: _dropped, ...completed } = toolCompleted(0) as Extract<
@@ -850,10 +850,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 			await relay.relay([agentStarted, toolStarted(0), completed]);
 
-			expect(dataPlane.getStep).toHaveBeenCalledTimes(2);
-			expect(dataOf('Calculator')).toEqual([
-				expect.objectContaining({ data: { ai_tool: [[{ json: { response: '1' } }]] } }),
-			]);
+			expect(dataPlane.getStep).toHaveBeenCalledTimes(1);
+			const after = sentOfType('nodeExecuteAfter').find((m) => m.data.nodeName === 'Calculator');
+			expect(after?.data.data.executionStatus).toBe('success');
+			expect(dataOf('Calculator')).toEqual([]);
 		});
 
 		it('shows a tool behind an approval node under the approval node', async () => {
