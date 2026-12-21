@@ -1,24 +1,15 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import type { LifecycleEvent, StepDetail, StepError, StepJournalEntryDetail } from '@n8n/engine';
-import {
-	fromStepInputs,
-	fromV1ErrorDetails,
-	isSubNodeRunJournalEntry,
-	isV1Action,
-	toJournalSource,
-	toJournalTaskData,
-	toToolCallData,
-	toToolSource,
-} from '@n8n/node-engine-compatibility';
+import type { LifecycleEvent, StepDetail, StepError } from '@n8n/engine';
+import { fromStepInputs, fromV1ErrorDetails, toToolCallData } from '@n8n/node-engine-compatibility';
 import type { ExecutionStatus, INodeExecutionData, ITaskData } from 'n8n-workflow';
 
-import type { ExecutionIdV2 } from '@/executions/execution-id';
 import { Push } from '@/push';
-import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import type { EngineV2PushSession, EngineV2StepRun } from '@/services/engine-v2-push-session';
-import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
+
+import { AgentRunReporter } from './agent-run-reporter';
+import { EngineV2RunMessages } from './engine-v2-run-messages';
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
@@ -38,27 +29,20 @@ type StepOutcome =
 /** What a `nodeExecuteAfter` message reports: an outcome, or a wait with none yet. */
 type StepReport = StepOutcome | { status: 'waiting' };
 
-/** The data that the relay loaded from the data plane for an event. */
-type StepRead = { journalEntries: StepJournalEntryDetail[]; step?: StepDetail };
-
 /**
  * Relays engine lifecycle events to the editor as push messages.
  *
  * Reuses the push messages v1 runs already send, so the frontend needs no
- * engine-specific code.
- *
- * An agent step shows its tool calls, chat model calls and memory calls as
- * runs of the sub-nodes. A tool call is a spawned step: its event has no
- * input, so the relay reads the call from the step when the step starts. A
- * chat model call or a memory call is an entry of the step journal: an event
- * that points to journal entries makes the relay read them.
+ * engine-specific code. The calls of an agent step show as runs of its
+ * sub-nodes; {@link AgentRunReporter} handles them.
  */
 @Service()
 export class EngineLifecycleEventPushRelay {
 	constructor(
 		private readonly registry: EngineV2PushRegistry,
 		private readonly push: Push,
-		private readonly dataPlane: EngineDataPlaneProxyService,
+		private readonly messages: EngineV2RunMessages,
+		private readonly agentRuns: AgentRunReporter,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
@@ -87,18 +71,21 @@ export class EngineLifecycleEventPushRelay {
 	 * earlier event of its execution waits, it is relayed after them.
 	 */
 	private enqueue(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> | undefined {
-		const read = this.read(update);
-		if (!read && !session.pending) {
+		const load = this.agentRuns.load(update);
+		if (!load && !session.pending) {
 			this.isolate(update, () => this.relayOne(update, session));
 			return undefined;
 		}
 
-		const relayed = Promise.all([session.pending, read]).then(([, found]) => {
+		const relayed = Promise.all([session.pending, load]).then(([, found]) => {
 			// A terminal event before this one released the session: the editor has the end of the run.
 			if (this.registry.get(update.executionId) !== session) return;
 			// The calls go first, so the editor shows them under the agent before the agent ends.
-			if (found)
-				this.isolate(update, () => this.sendJournalRuns(update, found.journalEntries, session));
+			if (found) {
+				this.isolate(update, () =>
+					this.agentRuns.sendJournalRuns(update.executionId, found.journalEntries, session),
+				);
+			}
 			this.isolate(update, () => this.relayOne(update, session, found?.step));
 		});
 		session.pending = relayed;
@@ -117,70 +104,6 @@ export class EngineLifecycleEventPushRelay {
 				executionId: update.executionId,
 				type: update.type,
 				error,
-			});
-		}
-	}
-
-	/**
-	 * Starts the reads that the event needs. Returns `undefined` when it needs none.
-	 * - The journal entries that the run of the step wrote. The event points to them.
-	 * - The step, for a spawned step that starts: the event has no tool input.
-	 * - The step, for a spawned step that completed without outputs in the event.
-	 *
-	 * A failed read is logged, and the event is relayed without it.
-	 */
-	private read(update: LifecycleEvent): Promise<StepRead> | undefined {
-		if (!('stepId' in update)) return undefined;
-		const journal = 'journal' in update ? update.journal : undefined;
-		const readsStep =
-			update.spawnedBy !== undefined &&
-			(update.type === 'step:started' || (update.type === 'step:completed' && !update.outputs));
-		if (!journal && !readsStep) return undefined;
-
-		const executionId = update.executionId as ExecutionIdV2;
-		return Promise.all([
-			journal ? this.dataPlane.getStepJournal(executionId, update.stepId, journal) : [],
-			readsStep ? this.dataPlane.getStep(executionId, update.stepId) : undefined,
-		]).then(
-			([journalEntries, step]) => ({ journalEntries, step }),
-			(error: unknown) => {
-				this.logger.error('Failed to read the agent runs of an engine v2 execution', {
-					executionId: update.executionId,
-					type: update.type,
-					error,
-				});
-				return { journalEntries: [] };
-			},
-		);
-	}
-
-	/**
-	 * Reports each chat model call and memory call of the entries that the
-	 * editor does not have yet, under the run of the step that wrote it. A
-	 * step that waits and resumes writes the same entries again.
-	 */
-	private sendJournalRuns(
-		update: LifecycleEvent,
-		entries: StepJournalEntryDetail[],
-		session: EngineV2PushSession,
-	): void {
-		for (const entry of entries) {
-			const step = session.steps.get(entry.stepId);
-			const parent = step && session.callsShowUnder(step);
-			if (!parent || session.journalRuns.has(entry.id)) continue;
-			if (!isSubNodeRunJournalEntry(entry.payload)) continue;
-
-			const { node, parentNode } = entry.payload;
-			const taskData = toJournalTaskData(entry.payload);
-			const source = toJournalSource(parent, parentNode);
-			const run = session.openSubNodeRun(node, taskData.startTime, source);
-			session.journalRuns.add(entry.id);
-			this.sendNodeExecuteBefore(update.executionId, node, run, session);
-			session.assignNodeRun(run);
-			this.sendTaskData(update.executionId, node, session, {
-				...taskData,
-				executionIndex: run.executionIndex,
-				source: run.source,
 			});
 		}
 	}
@@ -255,17 +178,16 @@ export class EngineLifecycleEventPushRelay {
 		// The trigger has no step id, so it isn't tracked in `steps`.
 		const run = session.openRun(Date.parse(at));
 
-		this.sendNodeExecuteBefore(executionId, trigger.nodeName, run, session);
-		this.sendNodeExecuteAfter(executionId, trigger.nodeName, run, session, {
+		this.messages.sendNodeExecuteBefore(session, executionId, trigger.nodeName, run);
+		this.sendReport(executionId, trigger.nodeName, run, session, {
 			executionTime: 0,
 			report: { status: 'success', outputs: trigger.outputs },
 		});
 	}
 
 	/**
-	 * Opens the run of the step. A tool call shows under its sub-node, with
-	 * the input from the step record. Without the call, the run shows as for a
-	 * graph step.
+	 * Opens the run of the step. A tool call shows under its sub-node. Without
+	 * the call, the run shows as for a graph step.
 	 */
 	private onStepStarted(update: StepUpdate, session: EngineV2PushSession, step?: StepDetail): void {
 		const known = session.steps.get(update.stepId);
@@ -273,30 +195,26 @@ export class EngineLifecycleEventPushRelay {
 			// A resumed wait. Keep the first start time: the editor's logs drop a
 			// start that matches an existing run, and would keep a newer one as a
 			// stale "running" row.
-			this.sendNodeExecuteBefore(
+			this.messages.sendNodeExecuteBefore(
+				session,
 				update.executionId,
 				this.nodeNameOf(update, known),
 				known,
-				session,
 			);
 			known.waiting = false;
 			return;
 		}
 		if (known) return;
 
-		const action = isV1Action(step?.actionContext) ? step.actionContext : undefined;
-		const declaring = update.spawnedBy && session.steps.get(update.spawnedBy.stepId);
-		const parent = declaring && session.callsShowUnder(declaring);
-		let run: EngineV2StepRun;
-		if (action && parent) {
-			const source = toToolSource(parent, action, session.subNodeRuns);
-			run = session.openSubNodeRun(action.nodeName, Date.parse(update.at), source);
-			run.action = action;
-			session.steps.set(update.stepId, run);
-		} else {
-			run = session.openStepRun(update, Date.parse(update.at));
-		}
-		this.sendNodeExecuteBefore(update.executionId, this.nodeNameOf(update, run), run, session);
+		const run =
+			this.agentRuns.openToolCallRun(update, session, step) ??
+			session.openStepRun(update, Date.parse(update.at));
+		this.messages.sendNodeExecuteBefore(
+			session,
+			update.executionId,
+			this.nodeNameOf(update, run),
+			run,
+		);
 	}
 
 	/**
@@ -312,7 +230,7 @@ export class EngineLifecycleEventPushRelay {
 		if (run.settled) return;
 
 		const outputs = update.type === 'step:completed' ? (update.outputs ?? step?.outputs) : null;
-		this.sendNodeExecuteAfter(update.executionId, this.nodeNameOf(update, run), run, session, {
+		this.sendReport(update.executionId, this.nodeNameOf(update, run), run, session, {
 			executionTime: this.executionTimeOf(update, run),
 			report:
 				update.type === 'step:completed'
@@ -332,7 +250,7 @@ export class EngineLifecycleEventPushRelay {
 		if (started?.settled || started?.waiting) return;
 
 		const run = this.runFor(update, session);
-		this.sendNodeExecuteAfter(update.executionId, this.nodeNameOf(update, run), run, session, {
+		this.sendReport(update.executionId, this.nodeNameOf(update, run), run, session, {
 			executionTime: this.executionTimeOf(update, run),
 			report: { status: 'waiting' },
 		});
@@ -371,32 +289,8 @@ export class EngineLifecycleEventPushRelay {
 		this.registry.release(executionId);
 	}
 
-	private sendNodeExecuteBefore(
-		executionId: string,
-		nodeName: string,
-		run: EngineV2StepRun,
-		session: EngineV2PushSession,
-	): void {
-		this.push.send(
-			{
-				type: 'nodeExecuteBefore',
-				data: {
-					executionId,
-					nodeName,
-					sequenceNumber: session.nextSequenceNumber(),
-					data: {
-						startTime: run.startTime,
-						executionIndex: run.executionIndex,
-						source: run.source,
-					},
-				},
-			},
-			session.pushRef,
-			session.userId,
-		);
-	}
-
-	private sendNodeExecuteAfter(
+	/** Reports the outcome or the wait of a run as v1 task data. */
+	private sendReport(
 		executionId: string,
 		nodeName: string,
 		run: EngineV2StepRun,
@@ -428,51 +322,6 @@ export class EngineLifecycleEventPushRelay {
 				: {}),
 		};
 
-		this.sendTaskData(executionId, nodeName, session, taskData);
-	}
-
-	/** Sends the outcome of a run, then its data, if it has data. */
-	private sendTaskData(
-		executionId: string,
-		nodeName: string,
-		session: EngineV2PushSession,
-		taskData: ITaskData,
-	): void {
-		const { data } = taskData;
-		const itemCountByConnectionType = getItemCountByConnectionType(data);
-		const { data: _withheld, ...trimmed } = taskData;
-
-		this.push.send(
-			{
-				type: 'nodeExecuteAfter',
-				data: {
-					executionId,
-					nodeName,
-					sequenceNumber: session.nextSequenceNumber(),
-					data: trimmed,
-					itemCountByConnectionType,
-				},
-			},
-			session.pushRef,
-			session.userId,
-		);
-
-		// No data, no second message: the step failed, waits, or its outputs were withheld.
-		if (!data) return;
-
-		// TODO(CAT-2878 follow-up): redact this before sending; needs a resolved
-		// user, which isn't available here yet.
-
-		// Binary avoids a copy: the editor hands it straight to a worker.
-		const asBinary = true;
-		this.push.send(
-			{
-				type: 'nodeExecuteAfterData',
-				data: { executionId, nodeName, data: taskData, itemCountByConnectionType },
-			},
-			session.pushRef,
-			session.userId,
-			asBinary,
-		);
+		this.messages.sendNodeExecuteAfter(session, executionId, nodeName, taskData);
 	}
 }
