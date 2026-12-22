@@ -1027,7 +1027,7 @@ describe('StepReadyHandler', () => {
 
 	it('hands the executor a function that appends to the journal of the step with the attempt of its claim', async () => {
 		const stepJournalStore: StepJournalStore = {
-			appendEntries: vi.fn().mockResolvedValue(0),
+			appendEntries: vi.fn().mockResolvedValue({ attempt: 2, round: 0 }),
 		};
 		const executor: IStepExecutor = {
 			execute: vi.fn(async ({ appendToJournal }) => {
@@ -2563,18 +2563,18 @@ describe('StepReadyHandler lifecycle events', () => {
 	};
 
 	it.each([
-		['step:completed', { outputs: [[{ json: { ok: true } }]] }, 3, { attempt: 2, round: 3 }],
-		['step:completed', { outputs: [[{ json: { ok: true } }]] }, null, undefined],
-		['step:round-recorded', { actions: roundOfActions }, 0, { attempt: 2, round: 0 }],
-		['step:round-recorded', { actions: roundOfActions }, null, undefined],
-	])('points %s to the journal round of the run %#', async (type, result, round, journal) => {
+		['step:completed', { outputs: [[{ json: { ok: true } }]] }, { attempt: 2, round: 3 }],
+		['step:completed', { outputs: [[{ json: { ok: true } }]] }, undefined],
+		['step:round-recorded', { actions: roundOfActions }, { attempt: 2, round: 0 }],
+		['step:round-recorded', { actions: roundOfActions }, undefined],
+	])('points %s to the journal round of the run %#', async (type, result, journal) => {
 		const lifecycleEventPublisher = makeLifecycleEventPublisher();
 		const stepJournalStore: StepJournalStore = {
-			appendEntries: vi.fn().mockResolvedValue(round),
+			appendEntries: vi.fn().mockResolvedValue(journal ?? null),
 		};
 		const executor: IStepExecutor = {
 			execute: vi.fn(async ({ appendToJournal }) => {
-				await appendToJournal(round === null ? [] : [{ call: 1 }]);
+				await appendToJournal(journal ? [{ call: 1 }] : []);
 				return result;
 			}),
 		};
@@ -2603,7 +2603,7 @@ describe('StepReadyHandler lifecycle events', () => {
 	it('points step:waiting to the journal round of the run', async () => {
 		const lifecycleEventPublisher = makeLifecycleEventPublisher();
 		const stepJournalStore: StepJournalStore = {
-			appendEntries: vi.fn().mockResolvedValue(1),
+			appendEntries: vi.fn().mockResolvedValue({ attempt: 2, round: 1 }),
 		};
 		const executor: IStepExecutor = {
 			execute: vi.fn(async ({ appendToJournal }) => {

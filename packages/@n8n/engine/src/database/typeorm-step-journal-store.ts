@@ -3,7 +3,7 @@ import type { Repository } from '@n8n/typeorm';
 import type { WorkflowStepJournal } from './entities';
 import { generateId } from './generate-id';
 import type { JsonValue } from '../common';
-import type { StepJournalStore } from '../execution/step-journal-store';
+import type { JournalRef, StepJournalStore } from '../execution/step-journal-store';
 
 export class TypeOrmStepJournalStore implements StepJournalStore {
 	constructor(private readonly repo: Repository<WorkflowStepJournal>) {}
@@ -13,7 +13,7 @@ export class TypeOrmStepJournalStore implements StepJournalStore {
 		stepId: string,
 		attempt: number,
 		payloads: JsonValue[],
-	): Promise<number | null> {
+	): Promise<JournalRef | null> {
 		if (payloads.length === 0) return null;
 
 		// The payloads go in as JSON text, so a JSON `null` stays a JSON value and
@@ -34,6 +34,6 @@ export class TypeOrmStepJournalStore implements StepJournalStore {
 				payloads.map((payload) => JSON.stringify(payload)),
 			],
 		);
-		return rows[0].round;
+		return { attempt, round: rows[0].round };
 	}
 }

@@ -48,7 +48,7 @@ import {
 	refreshLiveStatusAndAnnounceWait,
 	stepEventFields,
 } from './step-events';
-import type { StepJournalStore } from './step-journal-store';
+import type { JournalRef, StepJournalStore } from './step-journal-store';
 import type {
 	GraphStepRecord,
 	SpawnedStepOutcome,
@@ -85,9 +85,6 @@ type Dispatch =
  */
 type StepInputs = Pick<StepExecutionRequest, 'inputs' | 'inputSources'> &
 	Pick<StepExecutionContext, 'declaringNodeId' | 'actionContext'>;
-
-/** Points to the step journal entries that a run wrote. */
-type JournalRef = { attempt: number; round: number };
 
 /** What a run produced. `journal` is absent when the run wrote no journal entries. */
 type StepRun =
@@ -535,13 +532,13 @@ export class StepReadyHandler {
 			},
 			respond: createResponseEmitter(this.responseSender, execution),
 			appendToJournal: async (payloads) => {
-				const round = await this.stepJournalStore.appendEntries(
+				const written = await this.stepJournalStore.appendEntries(
 					execution.id,
 					step.id,
 					step.attempt,
 					payloads,
 				);
-				if (round !== null) journal = { attempt: step.attempt, round };
+				if (written) journal = written;
 			},
 		});
 
