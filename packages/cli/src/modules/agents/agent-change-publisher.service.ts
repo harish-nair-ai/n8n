@@ -10,7 +10,6 @@ type AgentChange = Extract<
 	PubSub.Command,
 	{
 		command:
-			| 'agent-config-changed'
 			| 'agent-tasks-changed'
 			| 'agent-wakeup-changed'
 			| 'agent-chat-integration-changed'

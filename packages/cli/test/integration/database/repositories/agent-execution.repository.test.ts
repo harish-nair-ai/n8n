@@ -60,7 +60,7 @@ import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { AgentWakeService } from '@/modules/agents/background/agent-wake.service';
 import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import type { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
-import type { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
+import type { AgentRuntimeLoaderService } from '@/modules/agents/agent-runtime-loader.service';
 import type { AgentRunTracingService } from '@/modules/agents/agent-run-tracing.service';
 import type { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runtime.service';
 import {
@@ -1559,15 +1559,14 @@ describe('AgentExecutionRepository', () => {
 			const other = await createAdmin();
 			const fixture = await startSuspendedApprovalRun(owner, 2);
 			const { storage, checkpointRepo, executionService, turns, threadId, suspension } = fixture;
-			const runtimeCache = mock<AgentRuntimeCacheService>();
+			const runtimeLoader = mock<AgentRuntimeLoaderService>();
 			const runtime = fixture.makeAgent(storage.getStorage(agentId));
-			runtimeCache.getRuntime.mockResolvedValue({
+			runtimeLoader.loadRuntime.mockResolvedValue({
 				agent: runtime,
 				toolRegistry: new Map(),
 				mcpServerAttributions: new Map(),
 				projectId,
 				agentId,
-				toolAccessCheckedAt: Date.now(),
 				telemetryConfiguration: {
 					model: 'mock',
 					channels: [],
@@ -1577,13 +1576,14 @@ describe('AgentExecutionRepository', () => {
 					memory_type: 'none',
 				},
 			});
+			runtimeLoader.closeRuntime.mockResolvedValue(undefined);
 			const orchestrator = new AgentExecutionOrchestratorService(
 				mockLogger(),
 				storage,
 				executionService,
 				turns,
 				mock<AgentUsageTelemetryService>(),
-				runtimeCache,
+				runtimeLoader,
 				mock<IntegrationMessageContextService>(),
 				mock<AgentRunTracingService>(),
 				mock<ExternalHooks>(),
@@ -1620,7 +1620,7 @@ describe('AgentExecutionRepository', () => {
 				await expect(resume(other)).rejects.toThrow('does not belong to this chat');
 				expect(await checkpointRepo.findByRunId(suspension.runId)).toEqual(checkpoint);
 				expect(await repository.findByThreadIdOrdered(threadId)).toEqual(executions);
-				expect(runtimeCache.getRuntime).not.toHaveBeenCalled();
+				expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 				expect(fixture.action).not.toHaveBeenCalled();
 
 				await threadRepo.delete({ id: threadId });
