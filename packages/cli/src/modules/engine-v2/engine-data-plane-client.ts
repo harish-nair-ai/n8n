@@ -18,7 +18,6 @@ import type {
 	StartExecutionResult,
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
-	StepDetail,
 	StepJournalEntryDetail,
 	StepJournalResponse,
 } from '@n8n/engine';
@@ -146,25 +145,6 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
 
 		return response.body as ExecutionProgressSnapshot;
-	}
-
-	async getStep(executionId: ExecutionIdV2, stepId: string): Promise<StepDetail | undefined> {
-		const response = await this.http.request<StepDetail | EngineErrorResponse>({
-			url: `/api/workflow-executions/${encodeURIComponent(executionId)}/steps/${encodeURIComponent(stepId)}`,
-			method: 'GET',
-			json: true,
-			returnFullResponse: true,
-			ignoreHttpStatusErrors: true,
-			disableFollowRedirect: true,
-		});
-
-		if (response.statusCode === 404) return undefined;
-
-		if (response.statusCode >= 300) {
-			throw this.toReadError('the step', response.statusCode, response.body);
-		}
-
-		return response.body as StepDetail;
 	}
 
 	async getStepJournal(

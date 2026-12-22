@@ -80,7 +80,18 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		/** The latest deadline among the waiting steps that only a deadline can end, ISO-8601. */
 		lastDeadline: z.string().datetime().optional(),
 	}),
-	z.object({ type: z.literal('step:started'), ...stepFields }),
+	z.object({
+		type: z.literal('step:started'),
+		...stepFields,
+		/**
+		 * Only on the start of a spawned step: the context of its action, as the
+		 * declaring step wrote it. Opaque to the engine.
+		 *
+		 * Absent when the step resumes from a wait, and when the serialized event
+		 * was over the execution channel's frame limit.
+		 */
+		actionContext: z.custom<JsonValue>().optional(),
+	}),
 	z.object({
 		type: z.literal('step:completed'),
 		...stepFields,

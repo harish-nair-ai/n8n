@@ -1,5 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type { LifecycleEvent, StepDetail, StepJournalEntryDetail } from '@n8n/engine';
+import type { LifecycleEvent, StepJournalEntryDetail } from '@n8n/engine';
 import type { PushMessage } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 
@@ -554,46 +554,6 @@ describe('EngineLifecycleEventPushRelay', () => {
 	describe('agent runs', () => {
 		const at = (ms: number) => new Date(Date.parse('2026-08-25T10:00:00.000Z') + ms).toISOString();
 
-		const step = (
-			overrides: Partial<StepDetail> & Pick<StepDetail, 'id' | 'nodeId'>,
-		): StepDetail => ({
-			iteration: 0,
-			kind: 'graph',
-			declaringStepId: null,
-			round: null,
-			position: null,
-			actionContext: null,
-			status: 'completed',
-			outputs: null,
-			outputSources: null,
-			error: null,
-			createdAt: at(0),
-			updatedAt: at(0),
-			...overrides,
-		});
-
-		/** One tool call of round 0, at its position. */
-		const toolStep = (position: number, approvalNode?: string) =>
-			step({
-				id: `tool-${position}`,
-				nodeId: 'calc',
-				kind: 'spawned',
-				declaringStepId: 'agent',
-				round: 0,
-				position,
-				actionContext: {
-					actionType: 'ExecutionNodeAction',
-					id: `call-${position}`,
-					nodeName: 'Calculator',
-					type: 'ai_tool',
-					input: { expression: `${position} + 1` },
-					metadata: approvalNode
-						? { itemIndex: 0, parentNodeName: approvalNode }
-						: { itemIndex: 0 },
-				},
-				outputs: [[{ json: { response: String(position + 1) } }]],
-			});
-
 		const modelCall = (
 			id: string,
 			round: number,
@@ -617,11 +577,8 @@ describe('EngineLifecycleEventPushRelay', () => {
 			createdAt: at(startMs + 40),
 		});
 
-		/** Makes the data plane hold these steps and journal entries. */
-		const holds = (steps: StepDetail[], journal: StepJournalEntryDetail[] = []) => {
-			vi.mocked(dataPlane.getStep).mockImplementation(async (_id, stepId) =>
-				steps.find((candidate) => candidate.id === stepId),
-			);
+		/** Makes the data plane hold these journal entries. */
+		const holds = (journal: StepJournalEntryDetail[]) => {
 			vi.mocked(dataPlane.getStepJournal).mockImplementation(
 				async (_id, stepId, { attempt, round }) =>
 					journal.filter(
@@ -678,9 +635,18 @@ describe('EngineLifecycleEventPushRelay', () => {
 			spawnedBy: { stepId: 'agent', round: 0 },
 		});
 
-		const toolStarted = (position: number): LifecycleEvent => ({
+		/** The start of one tool call of round 0, with its action. */
+		const toolStarted = (position: number, approvalNode?: string): LifecycleEvent => ({
 			...toolFields(position),
 			type: 'step:started',
+			actionContext: {
+				actionType: 'ExecutionNodeAction',
+				id: `call-${position}`,
+				nodeName: 'Calculator',
+				type: 'ai_tool',
+				input: { expression: `${position} + 1` },
+				metadata: approvalNode ? { itemIndex: 0, parentNodeName: approvalNode } : { itemIndex: 0 },
+			},
 		});
 
 		const toolCompleted = (position: number): LifecycleEvent => ({
@@ -705,7 +671,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 		it('reports a round with two tool calls under the agent, with the model calls and the tool input', async () => {
 			register();
-			holds([toolStep(0), toolStep(1)], [modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
+			holds([modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
 
 			await relay.relay([
 				agentStarted,
@@ -777,18 +743,23 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(new Set(indexes).size).toBe(indexes.length);
 		});
 
-		it('reads nothing for a graph step that wrote nothing to the journal', async () => {
+		it('reads nothing for a graph step or a tool call that wrote nothing to the journal', async () => {
 			register();
 
-			await relay.relay([agentStarted, stepStarted, stepCompleted]);
+			await relay.relay([
+				agentStarted,
+				stepStarted,
+				stepCompleted,
+				toolStarted(0),
+				toolCompleted(0),
+			]);
 
-			expect(dataPlane.getStep).not.toHaveBeenCalled();
 			expect(dataPlane.getStepJournal).not.toHaveBeenCalled();
 		});
 
 		it('reads every entry of the failed attempt, and does not send an entry again', async () => {
 			register();
-			holds([], [modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
+			holds([modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
 
 			await relay.relay([
 				agentStarted,
@@ -825,11 +796,14 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(logger.error).toHaveBeenCalled();
 		});
 
-		it('reports a tool call as a plain step when the read of its start fails', async () => {
+		it('reports a tool call as a plain step when its start has no action', async () => {
 			register();
-			vi.mocked(dataPlane.getStep).mockRejectedValueOnce(new Error('data plane is down'));
+			const { actionContext: _dropped, ...started } = toolStarted(0) as Extract<
+				LifecycleEvent,
+				{ type: 'step:started' }
+			>;
 
-			await relay.relay([agentStarted, toolStarted(0), toolCompleted(0)]);
+			await relay.relay([agentStarted, started, toolCompleted(0)]);
 
 			const [start] = startsOf('Calculator');
 			expect(start.data.data.source).toEqual([]);
@@ -837,12 +811,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 				expect.objectContaining({ source: [], data: { main: [[{ json: { response: '1' } }]] } }),
 			]);
 			expect(dataOf('Calculator')[0]).not.toHaveProperty('inputOverride');
-			expect(logger.error).toHaveBeenCalled();
 		});
 
 		it('reports a tool call whose outputs the engine withheld as success without data, as for a graph step', async () => {
 			register();
-			holds([toolStep(0)]);
 			const { outputs: _dropped, ...completed } = toolCompleted(0) as Extract<
 				LifecycleEvent,
 				{ type: 'step:completed' }
@@ -850,7 +822,6 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 			await relay.relay([agentStarted, toolStarted(0), completed]);
 
-			expect(dataPlane.getStep).toHaveBeenCalledTimes(1);
 			const after = sentOfType('nodeExecuteAfter').find((m) => m.data.nodeName === 'Calculator');
 			expect(after?.data.data.executionStatus).toBe('success');
 			expect(dataOf('Calculator')).toEqual([]);
@@ -858,9 +829,8 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 		it('shows a tool behind an approval node under the approval node', async () => {
 			register();
-			holds([toolStep(0, 'Approve')]);
 
-			await relay.relay([agentStarted, toolStarted(0)]);
+			await relay.relay([agentStarted, toolStarted(0, 'Approve')]);
 
 			expect(startsOf('Calculator')[0].data.data.source).toEqual([
 				{ previousNode: 'Approve', previousNodeOutput: 0, previousNodeRun: 0 },
@@ -869,10 +839,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 		it('shows the calls of a nested agent under its tool run', async () => {
 			register();
-			holds(
-				[toolStep(0), toolStep(1)],
-				[modelCall('j1', 0, 220, { stepId: 'tool-1', parentNode: 'Calculator' })],
-			);
+			holds([modelCall('j1', 0, 220, { stepId: 'tool-1', parentNode: 'Calculator' })]);
 
 			await relay.relay([
 				agentStarted,
@@ -895,13 +862,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 		it('shows the calls of parallel nested agents under the run index that the editor gives each tool run', async () => {
 			register();
-			holds(
-				[toolStep(0), toolStep(1)],
-				[
-					modelCall('j0', 0, 210, { stepId: 'tool-0', parentNode: 'Calculator' }),
-					modelCall('j1', 0, 220, { stepId: 'tool-1', parentNode: 'Calculator' }),
-				],
-			);
+			holds([
+				modelCall('j0', 0, 210, { stepId: 'tool-0', parentNode: 'Calculator' }),
+				modelCall('j1', 0, 220, { stepId: 'tool-1', parentNode: 'Calculator' }),
+			]);
 
 			// The second call finishes first, so the editor stores it as run 0 of the tool.
 			await relay.relay([
@@ -920,7 +884,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 		it('does not report the calls of a step that did not start in the editor', async () => {
 			register();
-			holds([], [modelCall('j1', 0, 30)]);
+			holds([modelCall('j1', 0, 30)]);
 
 			await relay.relay([agentCompleted]);
 
@@ -949,7 +913,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 		it('keeps the order of the events when an event waits for data from the data plane', async () => {
 			register();
-			holds([], [modelCall('j2', 1, 300)]);
+			holds([modelCall('j2', 1, 300)]);
 
 			const relayed = relay.relay([agentStarted, agentCompleted]);
 			const finished = relay.relay([executionCompleted]);

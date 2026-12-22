@@ -165,16 +165,8 @@ export class StepReadyHandler {
 			return;
 		}
 
-		// This worker won the claim, so it is the one that announces the start.
-		// A wait on a round is announced as `step:round-recorded`, and a wait on a
-		// sub-execution is not announced. So the engine announces no new
-		// `step:started` when such a wait ends.
-		const resumedFrom = step.resumeCause?.kind;
-		if (resumedFrom !== 'round' && resumedFrom !== 'subExecution') {
-			this.lifecycleEventPublisherFactory
-				.create(execution)
-				.publish({ type: 'step:started', ...stepEventFields(step, node) });
-		}
+		// Taken before the inputs load, so the start time includes the load.
+		const startedFields = stepEventFields(step, node);
 
 		// Decided outside the `try` in runDispatch on purpose. Its errors are
 		// the engine's own bookkeeping, not the node's, so they leave the step
@@ -185,6 +177,20 @@ export class StepReadyHandler {
 		// In the future, internal consistency checks (CAT-3930) detect a
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
+
+		// This worker won the claim, so it is the one that announces the start.
+		// A wait on a round is announced as `step:round-recorded`, and a wait on a
+		// sub-execution is not announced. So the engine announces no new
+		// `step:started` when such a wait ends.
+		const resumedFrom = step.resumeCause?.kind;
+		if (resumedFrom !== 'round' && resumedFrom !== 'subExecution') {
+			const actionContext = dispatch.kind === 'run' ? dispatch.actionContext : undefined;
+			this.lifecycleEventPublisherFactory.create(execution).publish({
+				type: 'step:started',
+				...startedFields,
+				...(actionContext !== undefined ? { actionContext } : {}),
+			});
+		}
 
 		const journal: JournalWrites = {};
 		const run = await this.runDispatch(step, execution, node, dispatch, journal);

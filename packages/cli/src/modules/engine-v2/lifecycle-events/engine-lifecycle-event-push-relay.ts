@@ -1,6 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import type { LifecycleEvent, StepDetail, StepError } from '@n8n/engine';
+import type { LifecycleEvent, StepError } from '@n8n/engine';
 import { fromStepInputs, fromV1ErrorDetails, toToolCallData } from '@n8n/node-engine-compatibility';
 import type { ExecutionStatus, INodeExecutionData, ITaskData } from 'n8n-workflow';
 
@@ -15,6 +15,8 @@ import { EngineV2RunMessages } from './engine-v2-run-messages';
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
 
 type ExecutionStarted = Extract<LifecycleEvent, { type: 'execution:started' }>;
+
+type StepStarted = Extract<LifecycleEvent, { type: 'step:started' }>;
 
 type StepOutcomeUpdate = Extract<LifecycleEvent, { type: 'step:completed' | 'step:failed' }>;
 
@@ -71,22 +73,22 @@ export class EngineLifecycleEventPushRelay {
 	 * earlier event of its execution waits, it is relayed after them.
 	 */
 	private enqueue(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> | undefined {
-		const load = this.agentRuns.load(update);
+		const load = this.agentRuns.loadJournal(update);
 		if (!load && !session.pending) {
 			this.isolate(update, () => this.relayOne(update, session));
 			return undefined;
 		}
 
-		const relayed = Promise.all([session.pending, load]).then(([, found]) => {
+		const relayed = Promise.all([session.pending, load]).then(([, journalEntries]) => {
 			// A terminal event before this one released the session: the editor has the end of the run.
 			if (this.registry.get(update.executionId) !== session) return;
 			// The calls go first, so the editor shows them under the agent before the agent ends.
-			if (found) {
+			if (journalEntries) {
 				this.isolate(update, () =>
-					this.agentRuns.sendJournalRuns(update.executionId, found.journalEntries, session),
+					this.agentRuns.sendJournalRuns(update.executionId, journalEntries, session),
 				);
 			}
-			this.isolate(update, () => this.relayOne(update, session, found?.step));
+			this.isolate(update, () => this.relayOne(update, session));
 		});
 		session.pending = relayed;
 		void relayed.finally(() => {
@@ -108,12 +110,12 @@ export class EngineLifecycleEventPushRelay {
 		}
 	}
 
-	private relayOne(update: LifecycleEvent, session: EngineV2PushSession, step?: StepDetail): void {
+	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
 		switch (update.type) {
 			case 'execution:started':
 				return this.onExecutionStarted(update, session);
 			case 'step:started':
-				return this.onStepStarted(update, session, step);
+				return this.onStepStarted(update, session);
 			case 'step:completed':
 			case 'step:failed':
 				return this.onStepOutcome(update, session);
@@ -189,7 +191,7 @@ export class EngineLifecycleEventPushRelay {
 	 * Opens the run of the step. A tool call shows under its sub-node. Without
 	 * the call, the run shows as for a graph step.
 	 */
-	private onStepStarted(update: StepUpdate, session: EngineV2PushSession, step?: StepDetail): void {
+	private onStepStarted(update: StepStarted, session: EngineV2PushSession): void {
 		const known = session.steps.get(update.stepId);
 		if (known?.waiting && !known.settled) {
 			// A resumed wait. Keep the first start time: the editor's logs drop a
@@ -207,7 +209,7 @@ export class EngineLifecycleEventPushRelay {
 		if (known) return;
 
 		const run =
-			this.agentRuns.openToolCallRun(update, session, step) ??
+			this.agentRuns.openToolCallRun(update, session) ??
 			session.openStepRun(update, Date.parse(update.at));
 		this.messages.sendNodeExecuteBefore(
 			session,

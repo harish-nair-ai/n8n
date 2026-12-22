@@ -297,64 +297,6 @@ describe('EngineDataPlaneClient', () => {
 		});
 	});
 
-	describe('getStep', () => {
-		const STEP_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfb';
-
-		it('reads one step of the execution from the engine', async () => {
-			const step = { id: STEP_ID, nodeId: 'agent', status: 'completed' };
-			respondWith(200, step);
-
-			await expect(client.getStep(EXECUTION_ID, STEP_ID)).resolves.toEqual(step);
-
-			expect(http.request).toHaveBeenCalledWith(
-				expect.objectContaining({
-					url: `/api/workflow-executions/${EXECUTION_ID}/steps/${STEP_ID}`,
-					method: 'GET',
-					json: true,
-					returnFullResponse: true,
-					ignoreHttpStatusErrors: true,
-					disableFollowRedirect: true,
-				}),
-			);
-		});
-
-		it('encodes the step id in the path', async () => {
-			respondWith(200, {});
-
-			await client.getStep(EXECUTION_ID, 'a/b');
-
-			expect(http.request).toHaveBeenCalledWith(
-				expect.objectContaining({ url: `/api/workflow-executions/${EXECUTION_ID}/steps/a%2Fb` }),
-			);
-		});
-
-		it('returns undefined for a step the execution does not have', async () => {
-			respondWith(404, { error: 'not_found' });
-
-			await expect(client.getStep(EXECUTION_ID, STEP_ID)).resolves.toBeUndefined();
-		});
-
-		it('throws on any other engine failure', async () => {
-			respondWith(500, { error: 'internal' });
-
-			await expect(client.getStep(EXECUTION_ID, STEP_ID)).rejects.toThrow(OperationalError);
-		});
-
-		it('reports a refused step id as a refused read, not as a rejected workflow', async () => {
-			respondWith(400, { error: 'invalid_request', reason: 'stepId must be a UUID' });
-
-			const error = await client.getStep(EXECUTION_ID, 'step-1').catch((e: unknown) => e);
-
-			expect(error).toBeInstanceOf(OperationalError);
-			expect(error).not.toBeInstanceOf(EngineRejectedWorkflowError);
-			expect(error).toHaveProperty(
-				'message',
-				'Engine refused to read the step: stepId must be a UUID',
-			);
-			expect(isStartRefusedBeforeSave(error)).toBe(false);
-		});
-	});
-
 	describe('getStepJournal', () => {
 		const STEP_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfb';
 		const entries = [

@@ -2633,7 +2633,7 @@ describe('StepReadyHandler lifecycle events', () => {
 		});
 	});
 
-	it('names the declaring step and the round on the events of a spawned step', async () => {
+	it('names the declaring step and the round on the events of a spawned step, and its action on the start', async () => {
 		const publisher = makeLifecycleEventPublisher();
 		const stepStore = makeStepStore(
 			{
@@ -2649,7 +2649,7 @@ describe('StepReadyHandler lifecycle events', () => {
 				loadAction: vi.fn().mockResolvedValue({
 					nodeId: 'b',
 					inputs: { kind: 'inputItem', itemIndex: 0 },
-					context: null,
+					context: { call: 'call-1' },
 				}),
 				loadStep: vi.fn().mockResolvedValue(stepRow('a', 'running')),
 				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
@@ -2671,6 +2671,42 @@ describe('StepReadyHandler lifecycle events', () => {
 		expect(announced.map((e) => e.type)).toEqual(['step:started', 'step:completed']);
 		for (const e of announced) {
 			expect(e).toMatchObject({ stepId: 'step-s', spawnedBy: { stepId: 'step-a', round: 2 } });
+		}
+		expect(announced[0]).toHaveProperty('actionContext', { call: 'call-1' });
+		expect(announced[1]).not.toHaveProperty('actionContext');
+	});
+
+	it('announces the start with the time before the inputs load', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-22T10:00:00.000Z') });
+		try {
+			const publisher = makeLifecycleEventPublisher();
+			const stepStore = makeStepStore(
+				{},
+				{
+					loadGraphStepsByKeys: vi.fn().mockImplementation(async () => {
+						vi.setSystemTime(new Date('2026-12-22T10:00:05.000Z'));
+						return await Promise.resolve({
+							[at('trigger')]: stepRow('trigger', 'completed', [{}]),
+						});
+					}),
+				},
+			);
+			const handler = makeHandler(
+				makeExecutionStore(),
+				stepStore,
+				makeQueue(),
+				{ v1StepExecutor: makeExecutor() },
+				publisher,
+			);
+
+			await handler.handle(event);
+
+			expect(vi.mocked(publisher.publish).mock.calls.map(([e]) => [e.type, e.at])).toEqual([
+				['step:started', '2026-12-22T10:00:00.000Z'],
+				['step:completed', '2026-12-22T10:00:05.000Z'],
+			]);
+		} finally {
+			vi.useRealTimers();
 		}
 	});
 

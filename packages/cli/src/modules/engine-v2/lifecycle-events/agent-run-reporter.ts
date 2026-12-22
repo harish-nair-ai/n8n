@@ -1,6 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import type { LifecycleEvent, StepDetail, StepJournalEntryDetail } from '@n8n/engine';
+import type { LifecycleEvent, StepJournalEntryDetail } from '@n8n/engine';
 import {
 	isSubNodeRunJournalEntry,
 	isV1Action,
@@ -15,19 +15,14 @@ import type { EngineV2PushSession, EngineV2StepRun } from '@/services/engine-v2-
 
 import { EngineV2RunMessages } from './engine-v2-run-messages';
 
-/** A lifecycle event scoped to one step. */
-type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
-
-/** The data that the reporter loaded from the data plane for an event. */
-export type StepRead = { journalEntries: StepJournalEntryDetail[]; step?: StepDetail };
+type StepStarted = Extract<LifecycleEvent, { type: 'step:started' }>;
 
 /**
  * Shows the calls of an agent step as runs of its sub-nodes in the editor.
  *
- * A tool call is a spawned step: its event has no input, so the reporter
- * loads the call from the step record when the step starts. A chat model
- * call or a memory call is an entry of the step journal: an event that
- * points to journal entries makes the reporter load them.
+ * A tool call is a spawned step: the event of its start carries the call. A
+ * chat model call or a memory call is an entry of the step journal: an event
+ * that points to journal entries makes the reporter load them.
  */
 @Service()
 export class AgentRunReporter {
@@ -40,49 +35,33 @@ export class AgentRunReporter {
 	}
 
 	/**
-	 * Loads from the data plane the data that the event does not carry.
-	 * Returns `undefined` when the event has all that the relay needs.
+	 * Loads the journal entries that the event points to: the chat model calls
+	 * and memory calls that the step wrote. Returns `undefined` when the event
+	 * points to none.
 	 *
-	 * - Journal entries: when the event has a `journal` pointer, it loads the
-	 *   chat model calls and memory calls that the step wrote.
-	 * - Step record: when a spawned step (a tool call) starts, it loads the
-	 *   tool and its input.
-	 *
-	 * If a load fails, it logs the error and the relay sends the event without the data.
+	 * If the load fails, it logs the error and the relay sends the event without the calls.
 	 */
-	load(update: LifecycleEvent): Promise<StepRead> | undefined {
-		if (!('stepId' in update)) return undefined;
-		const journal = 'journal' in update ? update.journal : undefined;
-		const readsStep = update.spawnedBy !== undefined && update.type === 'step:started';
-		if (!journal && !readsStep) return undefined;
+	loadJournal(update: LifecycleEvent): Promise<StepJournalEntryDetail[]> | undefined {
+		if (!('journal' in update) || !update.journal) return undefined;
 
-		const executionId = update.executionId as ExecutionIdV2;
-		return Promise.all([
-			journal ? this.dataPlane.getStepJournal(executionId, update.stepId, journal) : [],
-			readsStep ? this.dataPlane.getStep(executionId, update.stepId) : undefined,
-		]).then(
-			([journalEntries, step]) => ({ journalEntries, step }),
-			(error: unknown) => {
+		return this.dataPlane
+			.getStepJournal(update.executionId as ExecutionIdV2, update.stepId, update.journal)
+			.catch((error: unknown) => {
 				this.logger.error('Failed to read the agent runs of an engine v2 execution', {
 					executionId: update.executionId,
 					type: update.type,
 					error,
 				});
-				return { journalEntries: [] };
-			},
-		);
+				return [];
+			});
 	}
 
 	/**
-	 * Opens the run of a tool call under its sub-node, with the input from the
-	 * step record. Returns `undefined` when the step is not a known tool call.
+	 * Opens the run of a tool call under its sub-node. Returns `undefined` when
+	 * the event carries no tool call.
 	 */
-	openToolCallRun(
-		update: StepUpdate,
-		session: EngineV2PushSession,
-		step: StepDetail | undefined,
-	): EngineV2StepRun | undefined {
-		const action = isV1Action(step?.actionContext) ? step.actionContext : undefined;
+	openToolCallRun(update: StepStarted, session: EngineV2PushSession): EngineV2StepRun | undefined {
+		const action = isV1Action(update.actionContext) ? update.actionContext : undefined;
 		const declaring = update.spawnedBy && session.steps.get(update.spawnedBy.stepId);
 		const parent = declaring && session.callsShowUnder(declaring);
 		if (!action || !parent) return undefined;

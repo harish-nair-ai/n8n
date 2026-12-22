@@ -12,7 +12,6 @@ import type {
 	StartExecutionResult,
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
-	StepDetail,
 	StepJournalEntryDetail,
 } from '@n8n/engine';
 import { OperationalError, UserError } from '@n8n/errors';
@@ -93,9 +92,6 @@ export interface EngineDataPlaneProvider {
 	 * `undefined` when the data plane holds no execution under that id.
 	 */
 	getExecutionProgress(id: ExecutionIdV2): Promise<ExecutionProgressSnapshot | undefined>;
-
-	/** One step of the execution. `undefined` when the execution has no such step. */
-	getStep(executionId: ExecutionIdV2, stepId: string): Promise<StepDetail | undefined>;
 
 	/**
 	 * The journal entries of one step for one attempt, and for one round when
@@ -185,13 +181,6 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 		if (!this.provider) return undefined;
 
 		return await this.provider.getExecutionProgress(id);
-	}
-
-	/** As `getExecution`: no provider, no v2 step to report on. */
-	async getStep(executionId: ExecutionIdV2, stepId: string): Promise<StepDetail | undefined> {
-		if (!this.provider) return undefined;
-
-		return await this.provider.getStep(executionId, stepId);
 	}
 
 	/** As `getExecution`: no provider, no v2 step that could write entries. */
