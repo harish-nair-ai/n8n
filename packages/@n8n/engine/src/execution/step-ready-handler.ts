@@ -170,7 +170,7 @@ export class StepReadyHandler {
 		// Taken before the inputs load, so the start time includes the load.
 		const startedFields = stepEventFields(step, node);
 
-		// Decided outside the `try` in runDispatch on purpose. Its errors are
+		// Decided outside the `try` in runStep on purpose. Its errors are
 		// the engine's own bookkeeping, not the node's, so they leave the step
 		// `running` instead of recording it failed. The reconciliation sweeper
 		// then fails the step after the running threshold. For an idempotent
@@ -194,12 +194,12 @@ export class StepReadyHandler {
 			});
 		}
 
-		const run = await this.runDispatch(step, execution, node, dispatch);
+		const run = await this.runStep(step, execution, node, dispatch);
 
 		await this.handleRun(event, step, execution, node, run);
 	}
 
-	private async runDispatch(
+	private async runStep(
 		step: StepRecord,
 		execution: ExecutionRecord,
 		node: GraphNode,
@@ -208,14 +208,16 @@ export class StepReadyHandler {
 		// Only a failure to run the step fails it. A store error propagates instead —
 		// recording `failed` on a step whose side effects happened would be a lie.
 		try {
-			if (dispatch.kind === 'batch') {
-				return { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
+			switch (dispatch.kind) {
+				case 'batch':
+					return { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
+				case 'replay': {
+					const outputs = recordedOutputs(step, dispatch.cause);
+					return { kind: 'outputs', outputs, outputSources: null };
+				}
+				case 'run':
+					return await this.runExecutor(step, execution, node, dispatch);
 			}
-			if (dispatch.kind === 'replay') {
-				const outputs = recordedOutputs(step, dispatch.cause);
-				return { kind: 'outputs', outputs, outputSources: null };
-			}
-			return await this.runStep(step, execution, node, dispatch);
 		} catch (error) {
 			return { kind: 'error', error: toStepError(error) };
 		}
@@ -492,7 +494,7 @@ export class StepReadyHandler {
 		}));
 	}
 
-	private async runStep(
+	private async runExecutor(
 		step: StepRecord,
 		execution: ExecutionRecord,
 		node: GraphNode,
