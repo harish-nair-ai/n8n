@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { LifecycleEvent, StepJournalEntryDetail } from '@n8n/engine';
 import type { PushMessage } from '@n8n/api-types';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
 import type { Push } from '@/push';
@@ -673,16 +674,15 @@ describe('EngineLifecycleEventPushRelay', () => {
 			register();
 			holds([modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
 
+			await relay.relay([agentStarted, roundRecorded]);
 			await relay.relay([
-				agentStarted,
-				roundRecorded,
 				toolStarted(0),
 				toolStarted(1),
 				toolCompleted(0),
 				toolCompleted(1),
 				agentCompleted,
-				executionCompleted,
 			]);
+			await relay.relay([executionCompleted]);
 
 			// The recorded round shows the model call, and keeps the agent running.
 			expect(timeline()).toEqual([
@@ -696,11 +696,11 @@ describe('EngineLifecycleEventPushRelay', () => {
 				'nodeExecuteAfterData Calculator',
 				'nodeExecuteAfter Calculator',
 				'nodeExecuteAfterData Calculator',
+				'nodeExecuteAfter AI Agent',
+				'nodeExecuteAfterData AI Agent',
 				'nodeExecuteBefore Model',
 				'nodeExecuteAfter Model',
 				'nodeExecuteAfterData Model',
-				'nodeExecuteAfter AI Agent',
-				'nodeExecuteAfterData AI Agent',
 				'executionFinished',
 			]);
 
@@ -772,13 +772,13 @@ describe('EngineLifecycleEventPushRelay', () => {
 			});
 			expect(timeline()).toEqual([
 				'nodeExecuteBefore AI Agent',
-				'nodeExecuteBefore Model',
-				'nodeExecuteAfter Model',
-				'nodeExecuteAfterData Model',
-				'nodeExecuteBefore Model',
-				'nodeExecuteAfter Model',
-				'nodeExecuteAfterData Model',
 				'nodeExecuteAfter AI Agent',
+				'nodeExecuteBefore Model',
+				'nodeExecuteAfter Model',
+				'nodeExecuteAfterData Model',
+				'nodeExecuteBefore Model',
+				'nodeExecuteAfter Model',
+				'nodeExecuteAfterData Model',
 			]);
 		});
 
@@ -852,59 +852,69 @@ describe('EngineLifecycleEventPushRelay', () => {
 				'nodeExecuteBefore AI Agent',
 				'nodeExecuteBefore Calculator',
 				'nodeExecuteBefore Calculator',
+				'nodeExecuteAfter Calculator',
+				'nodeExecuteAfterData Calculator',
 				'nodeExecuteBefore Model',
 				'nodeExecuteAfter Model',
 				'nodeExecuteAfterData Model',
-				'nodeExecuteAfter Calculator',
-				'nodeExecuteAfterData Calculator',
 			]);
 			expect(dataOf('Model')).toEqual([
 				expect.objectContaining({ source: [{ previousNode: 'Calculator', previousNodeRun: 1 }] }),
 			]);
 		});
 
-		it('does not report the calls of a step that did not start in the editor', async () => {
-			register();
-			holds([modelCall('j1', 0, 30)]);
-
-			await relay.relay([agentCompleted]);
-
-			expect(timeline()).toEqual(['nodeExecuteAfter AI Agent', 'nodeExecuteAfterData AI Agent']);
-		});
-
-		it('sends nothing for events that wait for data-plane data when the execution ends first', async () => {
-			register();
-			holds([]);
-
-			await relay.relay([
-				agentStarted,
-				agentCompleted,
-				executionCompleted,
-				executionCompleted,
-				stepStarted,
-			]);
-
-			expect(timeline()).toEqual([
-				'nodeExecuteBefore AI Agent',
-				'nodeExecuteAfter AI Agent',
-				'nodeExecuteAfterData AI Agent',
-				'executionFinished',
-			]);
-		});
-
-		it('keeps the order of the events when an event waits for data from the data plane', async () => {
+		it('reports the calls of a step whose start was lost', async () => {
 			register();
 			holds([modelCall('j2', 1, 300)]);
 
-			const relayed = relay.relay([agentStarted, agentCompleted]);
-			const finished = relay.relay([executionCompleted]);
-			await Promise.all([relayed, finished]);
+			await relay.relay([agentCompleted]);
 
 			expect(timeline()).toEqual([
-				'nodeExecuteBefore AI Agent',
+				'nodeExecuteAfter AI Agent',
+				'nodeExecuteAfterData AI Agent',
 				'nodeExecuteBefore Model',
 				'nodeExecuteAfter Model',
 				'nodeExecuteAfterData Model',
+			]);
+		});
+
+		it('relays later events while a journal read is open, and sends the calls when it ends', async () => {
+			register();
+			const read = createDeferredPromise<StepJournalEntryDetail[]>();
+			vi.mocked(dataPlane.getStepJournal).mockReturnValueOnce(read.promise);
+			const relayedFirst = [
+				'nodeExecuteBefore AI Agent',
+				'nodeExecuteBefore Calculator',
+				'nodeExecuteAfter Calculator',
+				'nodeExecuteAfterData Calculator',
+			];
+
+			const relayed = relay.relay([agentStarted, roundRecorded, toolStarted(0), toolCompleted(0)]);
+
+			expect(timeline()).toEqual(relayedFirst);
+
+			read.resolve([modelCall('j1', 0, 30)]);
+			await relayed;
+
+			expect(timeline()).toEqual([
+				...relayedFirst,
+				'nodeExecuteBefore Model',
+				'nodeExecuteAfter Model',
+				'nodeExecuteAfterData Model',
+			]);
+		});
+
+		it('drops the calls when the execution ends before the journal read', async () => {
+			register();
+			const read = createDeferredPromise<StepJournalEntryDetail[]>();
+			vi.mocked(dataPlane.getStepJournal).mockReturnValueOnce(read.promise);
+
+			const relayed = relay.relay([agentStarted, agentCompleted, executionCompleted]);
+			read.resolve([modelCall('j2', 1, 300)]);
+			await relayed;
+
+			expect(timeline()).toEqual([
+				'nodeExecuteBefore AI Agent',
 				'nodeExecuteAfter AI Agent',
 				'nodeExecuteAfterData AI Agent',
 				'executionFinished',

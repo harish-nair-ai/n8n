@@ -39,7 +39,7 @@ export class AgentRunReporter {
 	 * and memory calls that the step wrote. Returns `undefined` when the event
 	 * points to none.
 	 *
-	 * If the load fails, it logs the error and the relay sends the event without the calls.
+	 * If the load fails, it logs the error and returns no entries.
 	 */
 	loadJournal(update: LifecycleEvent): Promise<StepJournalEntryDetail[]> | undefined {
 		if (!('journal' in update) || !update.journal) return undefined;

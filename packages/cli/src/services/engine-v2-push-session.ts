@@ -54,13 +54,6 @@ export class EngineV2PushSession {
 	readonly journalRuns = new Set<string>();
 	/** The number of opened runs of each sub-node: tool calls, chat model and memory calls. */
 	readonly subNodeRuns = new Map<string, number>();
-	/**
-	 * The relay of the events that wait for an earlier event of this execution.
-	 * Some events need journal entries from the data plane before the relay can
-	 * send them. While such a load runs, all later events of this execution
-	 * wait, so the editor gets them in order. `undefined` when no event waits.
-	 */
-	pending?: Promise<void>;
 	/** When the last lifecycle event for this execution arrived. */
 	lastSeenAt = Date.now();
 

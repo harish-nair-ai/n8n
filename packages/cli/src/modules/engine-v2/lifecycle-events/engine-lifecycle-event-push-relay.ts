@@ -51,50 +51,31 @@ export class EngineLifecycleEventPushRelay {
 	}
 
 	/**
-	 * Resolves when every event is relayed. An event is relayed before this
-	 * returns when it needs no data from the data plane and no earlier event
-	 * of its execution still waits for such data.
+	 * Relays every event before this returns. The chat model calls and memory
+	 * calls of an agent step follow when their journal read ends, so a slow read
+	 * does not delay other events. Resolves when all journal reads ended.
 	 */
 	async relay(events: LifecycleEvent[]): Promise<void> {
-		const pending: Array<Promise<void>> = [];
+		const journalReports: Array<Promise<void>> = [];
 		for (const update of events) {
 			const session = this.registry.get(update.executionId);
 			// No session means nothing is watching this run — safe to drop.
 			if (!session) continue;
 
-			const relayed = this.enqueue(update, session);
-			if (relayed) pending.push(relayed);
+			this.isolate(update, () => this.relayOne(update, session));
+			journalReports.push(this.reportJournal(update, session));
 		}
-		await Promise.all(pending);
+		await Promise.all(journalReports);
 	}
 
-	/**
-	 * Relays the event now. If the event needs data from the data plane, or an
-	 * earlier event of its execution waits, it is relayed after them.
-	 */
-	private enqueue(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> | undefined {
-		const load = this.agentRuns.loadJournal(update);
-		if (!load && !session.pending) {
-			this.isolate(update, () => this.relayOne(update, session));
-			return undefined;
-		}
+	private async reportJournal(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> {
+		const entries = await this.agentRuns.loadJournal(update);
+		// When the run ended during the read, the editor loads the calls with the saved execution.
+		if (!entries || this.registry.get(update.executionId) !== session) return;
 
-		const relayed = Promise.all([session.pending, load]).then(([, journalEntries]) => {
-			// A terminal event before this one released the session: the editor has the end of the run.
-			if (this.registry.get(update.executionId) !== session) return;
-			// The calls go first, so the editor shows them under the agent before the agent ends.
-			if (journalEntries) {
-				this.isolate(update, () =>
-					this.agentRuns.sendJournalRuns(update.executionId, journalEntries, session),
-				);
-			}
-			this.isolate(update, () => this.relayOne(update, session));
-		});
-		session.pending = relayed;
-		void relayed.finally(() => {
-			if (session.pending === relayed) session.pending = undefined;
-		});
-		return relayed;
+		this.isolate(update, () =>
+			this.agentRuns.sendJournalRuns(update.executionId, entries, session),
+		);
 	}
 
 	/** Isolates failures so one bad event doesn't drop the rest of the batch. */
@@ -123,7 +104,7 @@ export class EngineLifecycleEventPushRelay {
 				return this.onStepWaiting(update, session);
 			case 'step:round-recorded':
 				// The step waits for its spawned steps, but the editor shows it as
-				// running until it settles, as in a v1 run. Its calls went out first.
+				// running until it settles, as in a v1 run.
 				return;
 			case 'execution:completed':
 				return this.onExecutionFinished(update.executionId, update.workflowId, 'success', session);
