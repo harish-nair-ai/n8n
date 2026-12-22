@@ -71,7 +71,7 @@ const TASK_STATUS_V1 = new Map<StepStatus, ExecutionStatus>([
 function toTaskStatus(
 	step: Pick<StepProgressDetail, 'status' | 'awaitsActions'>,
 ): ExecutionStatus | undefined {
-	if (step.status === 'waiting' && step.awaitsActions === true) return 'running';
+	if (step.status === 'waiting' && step.awaitsActions) return 'running';
 	return TASK_STATUS_V1.get(step.status);
 }
 
