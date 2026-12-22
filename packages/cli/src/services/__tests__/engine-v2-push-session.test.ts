@@ -24,6 +24,46 @@ describe('EngineV2PushSession', () => {
 		expect(session.steps.get('s1')).toBe(run);
 	});
 
+	describe('openToolCallRun', () => {
+		const action = {
+			actionType: 'ExecutionNodeAction',
+			id: 'call-1',
+			nodeName: 'Calculator',
+			type: 'ai_tool',
+			input: { query: '1+1' },
+			metadata: {},
+		};
+		const toolStart = {
+			stepId: 'tool-1',
+			at: '2026-12-22T10:00:00.000Z',
+			actionContext: action,
+			spawnedBy: { stepId: 'agent' },
+		};
+
+		it('opens the run under the sub-node and the run of the agent that called it', () => {
+			session.openStepRun({ stepId: 'agent', nodeName: 'Agent', iteration: 1 }, 0);
+
+			const run = session.openToolCallRun(toolStart);
+
+			expect(run?.nodeRun).toEqual({ name: 'Calculator', run: 0 });
+			expect(run?.source).toEqual([
+				{ previousNode: 'Agent', previousNodeOutput: 0, previousNodeRun: 1 },
+			]);
+			expect(run?.action).toEqual(action);
+			expect(session.steps.get('tool-1')).toBe(run);
+		});
+
+		it.each([
+			['the start carries no tool call', { ...toolStart, actionContext: undefined }],
+			['the agent run is not known', { ...toolStart, spawnedBy: { stepId: 'other' } }],
+		])('opens no run when %s', (_, start) => {
+			session.openStepRun({ stepId: 'agent', nodeName: 'Agent', iteration: 0 }, 0);
+
+			expect(session.openToolCallRun(start)).toBeUndefined();
+			expect(session.steps.has('tool-1')).toBe(false);
+		});
+	});
+
 	it('gives the runs of each sub-node their run index in the order that they open', () => {
 		const runs = ['Tool', 'Model', 'Tool'].map((name) => session.openSubNodeRun(name, 0, source));
 

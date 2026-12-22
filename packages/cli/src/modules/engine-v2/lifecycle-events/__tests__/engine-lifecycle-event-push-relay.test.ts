@@ -9,9 +9,9 @@ import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-p
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 
-import { AgentRunReporter } from '../agent-run-reporter';
 import { EngineLifecycleEventPushRelay } from '../engine-lifecycle-event-push-relay';
 import { EngineV2RunMessages } from '../engine-v2-run-messages';
+import { StepJournalReporter } from '../step-journal-reporter';
 
 const EXECUTION_ID = 'exec-1';
 const PUSH_REF = 'push-1';
@@ -104,7 +104,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			registry,
 			push,
 			messages,
-			new AgentRunReporter(dataPlane, messages, scopedLogger),
+			new StepJournalReporter(registry, dataPlane, messages, scopedLogger),
 			scopedLogger,
 		);
 	});

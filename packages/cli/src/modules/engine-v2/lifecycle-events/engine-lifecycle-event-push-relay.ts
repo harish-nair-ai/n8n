@@ -8,8 +8,8 @@ import { Push } from '@/push';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import type { EngineV2PushSession, EngineV2StepRun } from '@/services/engine-v2-push-session';
 
-import { AgentRunReporter } from './agent-run-reporter';
 import { EngineV2RunMessages } from './engine-v2-run-messages';
+import { StepJournalReporter } from './step-journal-reporter';
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
@@ -34,7 +34,8 @@ type StepReport = StepOutcome | { status: 'waiting' };
  *
  * Reuses the push messages v1 runs already send, so the frontend needs no
  * engine-specific code. The calls of an agent step show as runs of its
- * sub-nodes; {@link AgentRunReporter} handles them.
+ * sub-nodes: a tool call is a spawned step, and {@link StepJournalReporter}
+ * reports the chat model calls and memory calls.
  */
 @Service()
 export class EngineLifecycleEventPushRelay {
@@ -42,7 +43,7 @@ export class EngineLifecycleEventPushRelay {
 		private readonly registry: EngineV2PushRegistry,
 		private readonly push: Push,
 		private readonly messages: EngineV2RunMessages,
-		private readonly agentRuns: AgentRunReporter,
+		private readonly journal: StepJournalReporter,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
@@ -60,18 +61,8 @@ export class EngineLifecycleEventPushRelay {
 			if (!session) continue;
 
 			this.isolate(update, () => this.relayOne(update, session));
-			void this.reportJournal(update, session);
+			void this.journal.report(update, session);
 		}
-	}
-
-	private async reportJournal(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> {
-		const entries = await this.agentRuns.loadJournal(update);
-		// When the run ended during the read, the editor loads the calls with the saved execution.
-		if (!entries || this.registry.get(update.executionId) !== session) return;
-
-		this.isolate(update, () =>
-			this.agentRuns.sendJournalRuns(update.executionId, entries, session),
-		);
 	}
 
 	/** Isolates failures so one bad event doesn't drop the rest of the batch. */
@@ -103,8 +94,8 @@ export class EngineLifecycleEventPushRelay {
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
 			case 'step:round-recorded':
-				// The step waits for its spawned steps, but the editor shows it as
-				// running until it settles, as in a v1 run.
+				// The editor shows the step as running until it settles, as in a v1 run.
+				// `StepJournalReporter` sends the model and memory calls of the round.
 				return;
 			case 'execution:completed':
 				return this.onExecutionFinished(update.executionId, update.workflowId, 'success', session);
@@ -185,8 +176,7 @@ export class EngineLifecycleEventPushRelay {
 		if (known) return;
 
 		const run =
-			this.agentRuns.openToolCallRun(update, session) ??
-			session.openStepRun(update, Date.parse(update.at));
+			session.openToolCallRun(update) ?? session.openStepRun(update, Date.parse(update.at));
 		this.messages.sendNodeExecuteBefore(session, update.executionId, update.nodeName, run);
 	}
 

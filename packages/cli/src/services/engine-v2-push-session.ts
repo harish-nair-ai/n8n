@@ -1,3 +1,5 @@
+import type { JsonValue } from '@n8n/engine';
+import { isV1Action, toToolSource } from '@n8n/node-engine-compatibility';
 import type { ParentRun, V1Action } from '@n8n/node-engine-compatibility';
 import type {
 	INodeExecutionData,
@@ -50,10 +52,8 @@ export class EngineV2PushSession {
 	private nextExecutionIndex = 0;
 	/** Step runs keyed by the engine's step id. */
 	readonly steps = new Map<string, EngineV2StepRun>();
-	/** The ids of the journal entries whose chat model or memory call is reported. */
-	readonly journalRuns = new Set<string>();
 	/** The number of opened runs of each sub-node: tool calls, chat model and memory calls. */
-	readonly subNodeRuns = new Map<string, number>();
+	private readonly subNodeRuns = new Map<string, number>();
 	/** When the last lifecycle event for this execution arrived. */
 	lastSeenAt = Date.now();
 
@@ -79,6 +79,28 @@ export class EngineV2PushSession {
 	/** A run that no step tracks, such as the trigger's run. */
 	openRun(startTime: number): EngineV2StepRun {
 		return new EngineV2StepRun(this.nextExecutionIndex++, startTime);
+	}
+
+	/**
+	 * A run of a tool call, under its sub-node and the run of the agent that
+	 * called it. `undefined` when the start carries no tool call, or when the
+	 * agent's run is not known.
+	 */
+	openToolCallRun(step: {
+		stepId: string;
+		at: string;
+		actionContext?: JsonValue;
+		spawnedBy?: { stepId: string };
+	}): EngineV2StepRun | undefined {
+		const action = isV1Action(step.actionContext) ? step.actionContext : undefined;
+		const parent = step.spawnedBy && this.steps.get(step.spawnedBy.stepId)?.nodeRun;
+		if (!action || !parent) return undefined;
+
+		const source = toToolSource(parent, action, this.subNodeRuns);
+		const run = this.openSubNodeRun(action.nodeName, Date.parse(step.at), source);
+		run.action = action;
+		this.steps.set(step.stepId, run);
+		return run;
 	}
 
 	/** A run of a graph step, or of a tool step whose call is not known. */
