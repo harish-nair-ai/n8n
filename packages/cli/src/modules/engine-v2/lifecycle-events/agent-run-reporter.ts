@@ -62,8 +62,7 @@ export class AgentRunReporter {
 	 */
 	openToolCallRun(update: StepStarted, session: EngineV2PushSession): EngineV2StepRun | undefined {
 		const action = isV1Action(update.actionContext) ? update.actionContext : undefined;
-		const declaring = update.spawnedBy && session.steps.get(update.spawnedBy.stepId);
-		const parent = declaring && session.callsShowUnder(declaring);
+		const parent = update.spawnedBy && session.steps.get(update.spawnedBy.stepId)?.nodeRun;
 		if (!action || !parent) return undefined;
 
 		const source = toToolSource(parent, action, session.subNodeRuns);
@@ -84,8 +83,7 @@ export class AgentRunReporter {
 		session: EngineV2PushSession,
 	): void {
 		for (const entry of entries) {
-			const step = session.steps.get(entry.stepId);
-			const parent = step && session.callsShowUnder(step);
+			const parent = session.steps.get(entry.stepId)?.nodeRun;
 			if (!parent || session.journalRuns.has(entry.id)) continue;
 			if (!isSubNodeRunJournalEntry(entry.payload)) continue;
 
@@ -95,7 +93,6 @@ export class AgentRunReporter {
 			const run = session.openSubNodeRun(node, taskData.startTime, source);
 			session.journalRuns.add(entry.id);
 			this.messages.sendNodeExecuteBefore(session, executionId, node, run);
-			session.assignNodeRun(run);
 			this.messages.sendNodeExecuteAfter(session, executionId, node, {
 				...taskData,
 				executionIndex: run.executionIndex,

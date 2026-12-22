@@ -17,12 +17,9 @@ export class EngineV2StepRun {
 	waiting = false;
 	/**
 	 * The node and the run index of this run in the editor. The calls of the
-	 * run show under it. A graph step run gets it when it starts, a sub-node
-	 * run when it first reports.
+	 * run show under it.
 	 */
 	nodeRun?: ParentRun;
-	/** The sub-node of a tool call, a chat model call or a memory call. */
-	subNode?: string;
 	/** The call of a tool step, if the event of its start carried it. */
 	action?: V1Action;
 	/** The source of the run. TODO(CAT-4265): add input lineage for graph steps. */
@@ -55,11 +52,7 @@ export class EngineV2PushSession {
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** The ids of the journal entries whose chat model or memory call is reported. */
 	readonly journalRuns = new Set<string>();
-	/**
-	 * The number of runs of each sub-node that reported an outcome or a wait:
-	 * tool calls, chat model and memory calls. The editor stores the runs of
-	 * a node in this order.
-	 */
+	/** The number of opened runs of each sub-node: tool calls, chat model and memory calls. */
 	readonly subNodeRuns = new Map<string, number>();
 	/**
 	 * The relay of the events that wait for an earlier event of this execution.
@@ -106,36 +99,25 @@ export class EngineV2PushSession {
 		return run;
 	}
 
-	/** A run of a sub-node. It gets its run index when it first reports. */
+	/**
+	 * A run of a sub-node. Its run index is the number of runs of the sub-node
+	 * that opened before it.
+	 *
+	 * Accepted risk: the editor adds runs in the order that they report, not in
+	 * the order that they open. An agent can use a different agent as a tool. If
+	 * parallel runs of that tool end in a different order, the live logs show
+	 * their model, memory and tool calls under the wrong run.
+	 *
+	 * We accept this for now, because only the live logs are affected: the
+	 * editor replaces them with the saved execution at the end. If the editor
+	 * cannot load a saved execution, the wrong order stays.
+	 */
 	openSubNodeRun(subNode: string, startTime: number, source: ISourceData): EngineV2StepRun {
 		const run = this.openRun(startTime);
-		run.subNode = subNode;
+		const index = this.subNodeRuns.get(subNode) ?? 0;
+		this.subNodeRuns.set(subNode, index + 1);
+		run.nodeRun = { name: subNode, run: index };
 		run.source = [source];
 		return run;
-	}
-
-	/**
-	 * Gives a sub-node run its run index, before its first outcome or wait.
-	 * The editor adds the runs of a node in the order that they report, not
-	 * in the order that they start. Parallel calls of one tool can finish in
-	 * a different order, so the index of a call is the number of runs of the
-	 * sub-node that reported before it.
-	 */
-	assignNodeRun(run: EngineV2StepRun): void {
-		if (!run.subNode || run.nodeRun) return;
-		const index = this.subNodeRuns.get(run.subNode) ?? 0;
-		this.subNodeRuns.set(run.subNode, index + 1);
-		run.nodeRun = { name: run.subNode, run: index };
-	}
-
-	/**
-	 * The node run that the calls of a run show under. A sub-node run that has
-	 * not reported yet gets the index that {@link assignNodeRun} gives it next.
-	 * This holds because the relay sends the calls of a run just before its
-	 * outcome.
-	 */
-	callsShowUnder(run: EngineV2StepRun): ParentRun | undefined {
-		if (run.nodeRun || !run.subNode) return run.nodeRun;
-		return { name: run.subNode, run: this.subNodeRuns.get(run.subNode) ?? 0 };
 	}
 }

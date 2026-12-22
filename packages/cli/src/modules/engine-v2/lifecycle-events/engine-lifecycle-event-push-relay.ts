@@ -298,7 +298,6 @@ export class EngineLifecycleEventPushRelay {
 	): void {
 		const { executionTime, report } = result;
 		const outputs = report.status === 'success' ? report.outputs : undefined;
-		session.assignNodeRun(run);
 
 		const taskData: ITaskData = {
 			startTime: run.startTime,

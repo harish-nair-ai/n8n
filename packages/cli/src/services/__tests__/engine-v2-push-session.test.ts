@@ -24,27 +24,13 @@ describe('EngineV2PushSession', () => {
 		expect(session.steps.get('s1')).toBe(run);
 	});
 
-	it('gives sub-node runs their run index in the order that they report, not that they open', () => {
-		const first = session.openSubNodeRun('Tool', 0, source);
-		const second = session.openSubNodeRun('Tool', 0, source);
+	it('gives the runs of each sub-node their run index in the order that they open', () => {
+		const runs = ['Tool', 'Model', 'Tool'].map((name) => session.openSubNodeRun(name, 0, source));
 
-		session.assignNodeRun(second);
-		session.assignNodeRun(first);
-		session.assignNodeRun(second);
-
-		expect(second.nodeRun).toEqual({ name: 'Tool', run: 0 });
-		expect(first.nodeRun).toEqual({ name: 'Tool', run: 1 });
-	});
-
-	it('shows the calls of a sub-node run that has not reported under the index it gets next', () => {
-		const reported = session.openSubNodeRun('Tool', 0, source);
-		session.assignNodeRun(reported);
-		const pending = session.openSubNodeRun('Tool', 0, source);
-
-		const predicted = session.callsShowUnder(pending);
-		session.assignNodeRun(pending);
-
-		expect(predicted).toEqual({ name: 'Tool', run: 1 });
-		expect(pending.nodeRun).toEqual(predicted);
+		expect(runs.map((run) => run.nodeRun)).toEqual([
+			{ name: 'Tool', run: 0 },
+			{ name: 'Model', run: 0 },
+			{ name: 'Tool', run: 1 },
+		]);
 	});
 });
