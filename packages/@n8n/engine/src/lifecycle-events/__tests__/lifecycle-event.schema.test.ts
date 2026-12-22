@@ -46,7 +46,7 @@ const every: LifecycleEvent[] = [
 	{
 		type: 'step:started',
 		...stepEvent,
-		spawnedBy: { stepId: 'step-0', round: 1 },
+		spawnedBy: { stepId: 'step-0' },
 		actionContext: { call: 'call-1' },
 	},
 	{ type: 'step:completed', ...stepEvent, journal: { attempt: 1, round: 0 } },

@@ -87,18 +87,18 @@ type Dispatch =
 type StepInputs = Pick<StepExecutionRequest, 'inputs' | 'inputSources'> &
 	Pick<StepExecutionContext, 'declaringNodeId' | 'actionContext'>;
 
-/**
- * The round that a run of a step labelled its step journal entries with.
- * Absent when the run wrote no entries.
- */
-type JournalWrites = { round?: number };
-
 type StepRun =
 	| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
 	| { kind: 'wait'; wait: ExecutorWaitDeclaration }
 	| { kind: 'subExecution'; subExecution: SubExecutionDeclaration }
 	| { kind: 'actions'; actions: ActionsDeclaration }
 	| { kind: 'error'; error: StepError };
+
+/**
+ * `journalRound` is the round that the run labelled its step journal entries
+ * with. Absent when the run wrote no entries or failed.
+ */
+type DispatchResult = { run: StepRun; journalRound?: number };
 
 /**
  * Handles the `step:ready` step event: claims the step (`queued -> running`),
@@ -192,10 +192,9 @@ export class StepReadyHandler {
 			});
 		}
 
-		const journal: JournalWrites = {};
-		const run = await this.runDispatch(step, execution, node, dispatch, journal);
+		const { run, journalRound } = await this.runDispatch(step, execution, node, dispatch);
 
-		await this.handleRun(event, step, execution, node, run, journal.round);
+		await this.handleRun(event, step, execution, node, run, journalRound);
 	}
 
 	private async runDispatch(
@@ -203,33 +202,21 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 		node: GraphNode,
 		dispatch: Dispatch,
-		journal: JournalWrites,
-	): Promise<StepRun> {
+	): Promise<DispatchResult> {
 		// Only a failure to run the step fails it. A store error propagates instead —
 		// recording `failed` on a step whose side effects happened would be a lie.
 		try {
 			if (dispatch.kind === 'batch') {
-				return { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) };
+				return { run: { kind: 'outputs', ...(await this.runBatchNode(step, execution, node)) } };
 			}
 			if (dispatch.kind === 'replay') {
-				return {
-					kind: 'outputs',
-					outputs: recordedOutputs(step, dispatch.cause),
-					outputSources: null,
-				};
+				const outputs = recordedOutputs(step, dispatch.cause);
+				return { run: { kind: 'outputs', outputs, outputSources: null } };
 			}
-			const result = await this.runStep(step, execution, node, dispatch, journal);
-			if (result.wait) {
-				return { kind: 'wait', wait: result.wait };
-			} else if (result.subExecution) {
-				return { kind: 'subExecution', subExecution: result.subExecution };
-			} else if (result.actions) {
-				return { kind: 'actions', actions: result.actions };
-			} else {
-				return { kind: 'outputs', outputs: result.outputs, outputSources: null };
-			}
+			const { result, journalRound } = await this.runStep(step, execution, node, dispatch);
+			return { run: toStepRun(result), journalRound };
 		} catch (error) {
-			return { kind: 'error', error: toStepError(error) };
+			return { run: { kind: 'error', error: toStepError(error) } };
 		}
 	}
 
@@ -520,8 +507,8 @@ export class StepReadyHandler {
 			declaringNodeId,
 			actionContext,
 		}: Extract<Dispatch, { kind: 'run' }>,
-		journal: JournalWrites,
-	): Promise<StepExecutionResult> {
+	): Promise<{ result: StepExecutionResult; journalRound?: number }> {
+		let journalRound: number | undefined;
 		// The slots are stored without inspection: which ones fired is the
 		// settlement handler's concern. A declaration is not opaque in the same
 		// way. The engine reads three of its fields to suspend and resume the
@@ -554,13 +541,13 @@ export class StepReadyHandler {
 					step.attempt,
 					payloads,
 				);
-				if (round !== null) journal.round = round;
+				if (round !== null) journalRound = round;
 			},
 		});
 
 		if (result.wait) validateWaitDeclaration(step.id, result.wait);
 
-		return result;
+		return { result, journalRound };
 	}
 
 	/** Runs one pass of a batch node, in place of an executor. */
@@ -814,6 +801,13 @@ function missingOutcomeReason(spawned: SpawnedStepOutcome | undefined): string {
 	if (spawned.status === 'completed') return 'is completed but has no outputs';
 	if (spawned.status === 'failed') return 'is failed but has no error';
 	return `is ${spawned.status}, not settled`;
+}
+
+function toStepRun(result: StepExecutionResult): StepRun {
+	if (result.wait) return { kind: 'wait', wait: result.wait };
+	if (result.subExecution) return { kind: 'subExecution', subExecution: result.subExecution };
+	if (result.actions) return { kind: 'actions', actions: result.actions };
+	return { kind: 'outputs', outputs: result.outputs, outputSources: null };
 }
 
 function toStepError(error: unknown): StepError {

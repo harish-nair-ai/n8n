@@ -109,16 +109,16 @@ describe('EngineLifecycleEventPushRelay', () => {
 		);
 	});
 
-	it('sends nothing for an execution it has no session for', async () => {
-		await relay.relay([executionStarted, stepStarted, stepCompleted]);
+	it('sends nothing for an execution it has no session for', () => {
+		relay.relay([executionStarted, stepStarted, stepCompleted]);
 
 		expect(push.send).not.toHaveBeenCalled();
 	});
 
-	it('routes every message to the session that started the run', async () => {
+	it('routes every message to the session that started the run', () => {
 		register();
 
-		await relay.relay([stepStarted, stepCompleted]);
+		relay.relay([stepStarted, stepCompleted]);
 
 		for (const [, pushRef, userId] of vi.mocked(push.send).mock.calls) {
 			expect([pushRef, userId]).toEqual([PUSH_REF, USER_ID]);
@@ -133,10 +133,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 			flattedRunData: '[{"Edit Fields":"1"},[]]',
 		};
 
-		it('sends executionStarted from what the dispatcher prepared', async () => {
+		it('sends executionStarted from what the dispatcher prepared', () => {
 			register({ start });
 
-			await relay.relay([executionStarted]);
+			relay.relay([executionStarted]);
 
 			expect(sent()).toEqual([
 				{
@@ -154,19 +154,19 @@ describe('EngineLifecycleEventPushRelay', () => {
 			]);
 		});
 
-		it('sends it once, however often the event is redelivered', async () => {
+		it('sends it once, however often the event is redelivered', () => {
 			register({ start });
 
-			await relay.relay([executionStarted, executionStarted]);
+			relay.relay([executionStarted, executionStarted]);
 
 			expect(sentOfType('executionStarted')).toHaveLength(1);
 		});
 	});
 
-	it('sends nothing for an execution that starts to wait, and keeps its session', async () => {
+	it('sends nothing for an execution that starts to wait, and keeps its session', () => {
 		register();
 
-		await relay.relay([
+		relay.relay([
 			{
 				type: 'execution:waiting',
 				executionId: EXECUTION_ID,
@@ -191,10 +191,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 				start: { mode: 'manual', flattedRunData: '[{}]' },
 			});
 
-		it('reports its run after the run is announced, because the engine never announces it', async () => {
+		it('reports its run after the run is announced, because the engine never announces it', () => {
 			registerWithTrigger();
 
-			await relay.relay([executionStarted]);
+			relay.relay([executionStarted]);
 
 			expect(sent().map((message) => message.type)).toEqual([
 				'executionStarted',
@@ -210,28 +210,28 @@ describe('EngineLifecycleEventPushRelay', () => {
 			});
 		});
 
-		it('reports it only once, however often the update is redelivered', async () => {
+		it('reports it only once, however often the update is redelivered', () => {
 			registerWithTrigger();
 
-			await relay.relay([executionStarted, executionStarted]);
+			relay.relay([executionStarted, executionStarted]);
 
 			expect(sentOfType('nodeExecuteBefore')).toHaveLength(1);
 		});
 
-		it('reports nothing when the run named no trigger', async () => {
+		it('reports nothing when the run named no trigger', () => {
 			register();
 
-			await relay.relay([executionStarted]);
+			relay.relay([executionStarted]);
 
 			expect(push.send).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('step:started', () => {
-		it('sends nodeExecuteBefore with the step start time', async () => {
+		it('sends nodeExecuteBefore with the step start time', () => {
 			register();
 
-			await relay.relay([stepStarted]);
+			relay.relay([stepStarted]);
 
 			const [before] = sentOfType('nodeExecuteBefore');
 			expect(before.data).toEqual({
@@ -246,20 +246,20 @@ describe('EngineLifecycleEventPushRelay', () => {
 			});
 		});
 
-		it('ignores a redelivered start', async () => {
+		it('ignores a redelivered start', () => {
 			register();
 
-			await relay.relay([stepStarted, stepStarted]);
+			relay.relay([stepStarted, stepStarted]);
 
 			expect(sentOfType('nodeExecuteBefore')).toHaveLength(1);
 		});
 	});
 
 	describe('step:completed', () => {
-		it('sends nodeExecuteAfter without the data, then nodeExecuteAfterData with it', async () => {
+		it('sends nodeExecuteAfter without the data, then nodeExecuteAfterData with it', () => {
 			register();
 
-			await relay.relay([stepStarted, stepCompleted]);
+			relay.relay([stepStarted, stepCompleted]);
 
 			const [after] = sentOfType('nodeExecuteAfter');
 			expect(after.data.data).not.toHaveProperty('data');
@@ -270,10 +270,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(afterData.data.data.data).toEqual({ main: [[{ json: { greeting: 'hi' } }]] });
 		});
 
-		it('sends the output data as a binary frame', async () => {
+		it('sends the output data as a binary frame', () => {
 			register();
 
-			await relay.relay([stepStarted, stepCompleted]);
+			relay.relay([stepStarted, stepCompleted]);
 
 			const call = vi
 				.mocked(push.send)
@@ -281,10 +281,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(call?.[3]).toBe(true);
 		});
 
-		it('reuses the executionIndex allocated at the start, so the two messages pair up', async () => {
+		it('reuses the executionIndex allocated at the start, so the two messages pair up', () => {
 			register();
 
-			await relay.relay([stepStarted, stepCompleted]);
+			relay.relay([stepStarted, stepCompleted]);
 
 			const [before] = sentOfType('nodeExecuteBefore');
 			const [after] = sentOfType('nodeExecuteAfter');
@@ -293,18 +293,18 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(afterData.data.data.executionIndex).toBe(before.data.data.executionIndex);
 		});
 
-		it('reports the time between the two updates', async () => {
+		it('reports the time between the two updates', () => {
 			register();
 
-			await relay.relay([stepStarted, stepCompleted]);
+			relay.relay([stepStarted, stepCompleted]);
 
 			expect(sentOfType('nodeExecuteAfter')[0].data.data.executionTime).toBe(500);
 		});
 
-		it('turns a slot the step did not fire into an empty branch', async () => {
+		it('turns a slot the step did not fire into an empty branch', () => {
 			register();
 
-			await relay.relay([stepStarted, { ...stepCompleted, outputs: [[{ json: { a: 1 } }], null] }]);
+			relay.relay([stepStarted, { ...stepCompleted, outputs: [[{ json: { a: 1 } }], null] }]);
 
 			const [after] = sentOfType('nodeExecuteAfter');
 			expect(after.data.itemCountByConnectionType).toEqual({ main: [1, 0] });
@@ -313,10 +313,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 			});
 		});
 
-		it('reports success without data when the engine withheld the outputs', async () => {
+		it('reports success without data when the engine withheld the outputs', () => {
 			register();
 
-			await relay.relay([
+			relay.relay([
 				stepStarted,
 				{ ...stepFields, type: 'step:completed', at: '2026-08-25T10:00:01.500Z' },
 			]);
@@ -327,30 +327,30 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(0);
 		});
 
-		it('still reports the outcome when the start was lost', async () => {
+		it('still reports the outcome when the start was lost', () => {
 			register();
 
-			await relay.relay([stepCompleted]);
+			relay.relay([stepCompleted]);
 
 			expect(sentOfType('nodeExecuteAfter')).toHaveLength(1);
 			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(1);
 		});
 
-		it('ignores a redelivered completion', async () => {
+		it('ignores a redelivered completion', () => {
 			register();
 
-			await relay.relay([stepStarted, stepCompleted, stepCompleted]);
+			relay.relay([stepStarted, stepCompleted, stepCompleted]);
 
 			expect(sentOfType('nodeExecuteAfter')).toHaveLength(1);
 		});
 
-		it('reports the outcome on redelivery when the first send failed', async () => {
+		it('reports the outcome on redelivery when the first send failed', () => {
 			register();
 			vi.mocked(push.send).mockImplementationOnce(() => {
 				throw new Error('socket gone');
 			});
 
-			await relay.relay([stepCompleted, stepCompleted]);
+			relay.relay([stepCompleted, stepCompleted]);
 
 			// The failed attempt sent nothing, so only the redelivery reported the run.
 			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(1);
@@ -359,11 +359,11 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(indexes).toEqual([0, 0]);
 		});
 
-		it('gives each step its own executionIndex and a rising sequenceNumber', async () => {
+		it('gives each step its own executionIndex and a rising sequenceNumber', () => {
 			register();
 			const second = { ...stepFields, stepId: 'step-2', nodeName: 'Edit Fields 2' };
 
-			await relay.relay([
+			relay.relay([
 				stepStarted,
 				stepCompleted,
 				{ ...second, type: 'step:started', at: '2026-08-25T10:00:02.000Z' },
@@ -383,10 +383,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 	});
 
 	describe('step:failed', () => {
-		it('marks the node failed and sends no data message', async () => {
+		it('marks the node failed and sends no data message', () => {
 			register();
 
-			await relay.relay([stepStarted, stepFailed]);
+			relay.relay([stepStarted, stepFailed]);
 
 			const [after] = sentOfType('nodeExecuteAfter');
 			expect(after.data.data.executionStatus).toBe('error');
@@ -396,11 +396,11 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(0);
 		});
 
-		it('sends the recorded error with its details, in a shape that survives the wire', async () => {
+		it('sends the recorded error with its details, in a shape that survives the wire', () => {
 			// A plain `Error` would serialize to `{}`.
 			register();
 
-			await relay.relay([stepStarted, stepFailed]);
+			relay.relay([stepStarted, stepFailed]);
 
 			const { error } = sentOfType('nodeExecuteAfter')[0].data.data;
 			expect(error?.toJSON?.()).toMatchObject({
@@ -413,10 +413,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 	});
 
 	describe('step:waiting', () => {
-		it('marks the node waiting with the start executionIndex and sends no data message', async () => {
+		it('marks the node waiting with the start executionIndex and sends no data message', () => {
 			register();
 
-			await relay.relay([stepStarted, stepWaiting]);
+			relay.relay([stepStarted, stepWaiting]);
 
 			const [before] = sentOfType('nodeExecuteBefore');
 			const [after] = sentOfType('nodeExecuteAfter');
@@ -427,60 +427,60 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(0);
 		});
 
-		it('still reports the outcome after the step resumes', async () => {
+		it('still reports the outcome after the step resumes', () => {
 			register();
 
-			await relay.relay([stepStarted, stepWaiting, stepResumed, stepCompleted]);
+			relay.relay([stepStarted, stepWaiting, stepResumed, stepCompleted]);
 
 			const statuses = sentOfType('nodeExecuteAfter').map((m) => m.data.data.executionStatus);
 			expect(statuses).toEqual(['waiting', 'success']);
 			expect(sentOfType('nodeExecuteAfterData')).toHaveLength(1);
 		});
 
-		it('shows the node running again when the step resumes, with the first start', async () => {
+		it('shows the node running again when the step resumes, with the first start', () => {
 			register();
 
-			await relay.relay([stepStarted, stepWaiting, stepResumed]);
+			relay.relay([stepStarted, stepWaiting, stepResumed]);
 
 			const [first, resumed] = sentOfType('nodeExecuteBefore');
 			expect(resumed.data.data).toEqual(first.data.data);
 			expect(resumed.data.sequenceNumber).toBeGreaterThan(first.data.sequenceNumber);
 		});
 
-		it('shows the resumed run on redelivery when the first send failed', async () => {
+		it('shows the resumed run on redelivery when the first send failed', () => {
 			register();
-			await relay.relay([stepStarted, stepWaiting]);
+			relay.relay([stepStarted, stepWaiting]);
 			vi.mocked(push.send).mockImplementationOnce(() => {
 				throw new Error('socket gone');
 			});
 
-			await relay.relay([stepResumed, stepResumed]);
+			relay.relay([stepResumed, stepResumed]);
 
 			// The first start, the failed attempt and the redelivery.
 			expect(sentOfType('nodeExecuteBefore')).toHaveLength(3);
 		});
 
-		it('shows a second wait after the step resumes', async () => {
+		it('shows a second wait after the step resumes', () => {
 			register();
 
-			await relay.relay([stepStarted, stepWaiting, stepResumed, stepWaiting]);
+			relay.relay([stepStarted, stepWaiting, stepResumed, stepWaiting]);
 
 			const statuses = sentOfType('nodeExecuteAfter').map((m) => m.data.data.executionStatus);
 			expect(statuses).toEqual(['waiting', 'waiting']);
 		});
 
-		it('ignores a redelivered wait, since the editor appends every waiting run', async () => {
+		it('ignores a redelivered wait, since the editor appends every waiting run', () => {
 			register();
 
-			await relay.relay([stepStarted, stepWaiting, stepWaiting]);
+			relay.relay([stepStarted, stepWaiting, stepWaiting]);
 
 			expect(sentOfType('nodeExecuteAfter')).toHaveLength(1);
 		});
 
-		it('still reports the wait when the start was lost', async () => {
+		it('still reports the wait when the start was lost', () => {
 			register();
 
-			await relay.relay([stepWaiting]);
+			relay.relay([stepWaiting]);
 
 			expect(sentOfType('nodeExecuteAfter')[0].data.data.executionStatus).toBe('waiting');
 		});
@@ -491,10 +491,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 			['execution:completed', 'success'],
 			['execution:failed', 'error'],
 			['execution:cancelled', 'canceled'],
-		] as const)('maps %s to executionFinished %s', async (type, status) => {
+		] as const)('maps %s to executionFinished %s', (type, status) => {
 			register();
 
-			await relay.relay([
+			relay.relay([
 				{
 					type,
 					executionId: EXECUTION_ID,
@@ -510,10 +510,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 			});
 		});
 
-		it('releases the session, so later updates are ignored', async () => {
+		it('releases the session, so later updates are ignored', () => {
 			register();
 
-			await relay.relay([
+			relay.relay([
 				{
 					type: 'execution:completed',
 					executionId: EXECUTION_ID,
@@ -528,30 +528,28 @@ describe('EngineLifecycleEventPushRelay', () => {
 		});
 	});
 
-	it('keeps two concurrent runs apart', async () => {
+	it('keeps two concurrent runs apart', () => {
 		register();
 		registry.register('exec-2', { pushRef: 'push-2', workflowId: 'wf-2' });
 
-		await relay.relay([
-			stepStarted,
-			{ ...stepStarted, executionId: 'exec-2', stepId: 'other-step' },
-		]);
+		relay.relay([stepStarted, { ...stepStarted, executionId: 'exec-2', stepId: 'other-step' }]);
 
 		const refs = vi.mocked(push.send).mock.calls.map(([, pushRef]) => pushRef);
 		expect(refs).toEqual([PUSH_REF, 'push-2']);
 	});
 
-	it('logs a failing update and relays the rest of the batch', async () => {
+	it('logs a failing update and relays the rest of the batch', () => {
 		register();
 		vi.mocked(push.send).mockImplementationOnce(() => {
 			throw new Error('socket gone');
 		});
 
-		await relay.relay([stepStarted, stepCompleted]);
+		relay.relay([stepStarted, stepCompleted]);
 
 		expect(logger.error).toHaveBeenCalledTimes(1);
 		expect(sentOfType('nodeExecuteAfter')).toHaveLength(1);
 	});
+
 	describe('agent runs', () => {
 		const at = (ms: number) => new Date(Date.parse('2026-08-25T10:00:00.000Z') + ms).toISOString();
 
@@ -589,6 +587,14 @@ describe('EngineLifecycleEventPushRelay', () => {
 							(round === undefined || entry.round === round),
 					),
 			);
+		};
+
+		/** Lets the journal reads that have their entries end. */
+		const journalReads = async () => await new Promise((resolve) => setImmediate(resolve));
+
+		const relayWithJournal = async (events: LifecycleEvent[]) => {
+			relay.relay(events);
+			await journalReads();
 		};
 
 		const agentFields = {
@@ -633,7 +639,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			nodeName: 'Calculator',
 			iteration: 0,
 			at: at(200 + position),
-			spawnedBy: { stepId: 'agent', round: 0 },
+			spawnedBy: { stepId: 'agent' },
 		});
 
 		/** The start of one tool call of round 0, with its action. */
@@ -674,15 +680,15 @@ describe('EngineLifecycleEventPushRelay', () => {
 			register();
 			holds([modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
 
-			await relay.relay([agentStarted, roundRecorded]);
-			await relay.relay([
+			await relayWithJournal([agentStarted, roundRecorded]);
+			await relayWithJournal([
 				toolStarted(0),
 				toolStarted(1),
 				toolCompleted(0),
 				toolCompleted(1),
 				agentCompleted,
 			]);
-			await relay.relay([executionCompleted]);
+			await relayWithJournal([executionCompleted]);
 
 			// The recorded round shows the model call, and keeps the agent running.
 			expect(timeline()).toEqual([
@@ -743,16 +749,10 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(new Set(indexes).size).toBe(indexes.length);
 		});
 
-		it('reads nothing for a graph step or a tool call that wrote nothing to the journal', async () => {
+		it('reads nothing for a graph step or a tool call that wrote nothing to the journal', () => {
 			register();
 
-			await relay.relay([
-				agentStarted,
-				stepStarted,
-				stepCompleted,
-				toolStarted(0),
-				toolCompleted(0),
-			]);
+			relay.relay([agentStarted, stepStarted, stepCompleted, toolStarted(0), toolCompleted(0)]);
 
 			expect(dataPlane.getStepJournal).not.toHaveBeenCalled();
 		});
@@ -761,7 +761,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			register();
 			holds([modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
 
-			await relay.relay([
+			await relayWithJournal([
 				agentStarted,
 				roundRecorded,
 				{ ...stepFailed, ...agentFields, at: at(900), journal: { attempt: 1 } },
@@ -786,7 +786,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			register();
 			vi.mocked(dataPlane.getStepJournal).mockRejectedValueOnce(new Error('data plane is down'));
 
-			await relay.relay([agentStarted, agentCompleted]);
+			await relayWithJournal([agentStarted, agentCompleted]);
 
 			expect(timeline()).toEqual([
 				'nodeExecuteBefore AI Agent',
@@ -796,14 +796,14 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(logger.error).toHaveBeenCalled();
 		});
 
-		it('reports a tool call as a plain step when its start has no action', async () => {
+		it('reports a tool call as a plain step when its start has no action', () => {
 			register();
 			const { actionContext: _dropped, ...started } = toolStarted(0) as Extract<
 				LifecycleEvent,
 				{ type: 'step:started' }
 			>;
 
-			await relay.relay([agentStarted, started, toolCompleted(0)]);
+			relay.relay([agentStarted, started, toolCompleted(0)]);
 
 			const [start] = startsOf('Calculator');
 			expect(start.data.data.source).toEqual([]);
@@ -813,24 +813,24 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(dataOf('Calculator')[0]).not.toHaveProperty('inputOverride');
 		});
 
-		it('reports a tool call whose outputs the engine withheld as success without data, as for a graph step', async () => {
+		it('reports a tool call whose outputs the engine withheld as success without data, as for a graph step', () => {
 			register();
 			const { outputs: _dropped, ...completed } = toolCompleted(0) as Extract<
 				LifecycleEvent,
 				{ type: 'step:completed' }
 			>;
 
-			await relay.relay([agentStarted, toolStarted(0), completed]);
+			relay.relay([agentStarted, toolStarted(0), completed]);
 
 			const after = sentOfType('nodeExecuteAfter').find((m) => m.data.nodeName === 'Calculator');
 			expect(after?.data.data.executionStatus).toBe('success');
 			expect(dataOf('Calculator')).toEqual([]);
 		});
 
-		it('shows a tool behind an approval node under the approval node', async () => {
+		it('shows a tool behind an approval node under the approval node', () => {
 			register();
 
-			await relay.relay([agentStarted, toolStarted(0, 'Approve')]);
+			relay.relay([agentStarted, toolStarted(0, 'Approve')]);
 
 			expect(startsOf('Calculator')[0].data.data.source).toEqual([
 				{ previousNode: 'Approve', previousNodeOutput: 0, previousNodeRun: 0 },
@@ -841,7 +841,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			register();
 			holds([modelCall('j1', 0, 220, { stepId: 'tool-1', parentNode: 'Calculator' })]);
 
-			await relay.relay([
+			await relayWithJournal([
 				agentStarted,
 				toolStarted(0),
 				toolStarted(1),
@@ -867,7 +867,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			register();
 			holds([modelCall('j2', 1, 300)]);
 
-			await relay.relay([agentCompleted]);
+			await relayWithJournal([agentCompleted]);
 
 			expect(timeline()).toEqual([
 				'nodeExecuteAfter AI Agent',
@@ -889,12 +889,12 @@ describe('EngineLifecycleEventPushRelay', () => {
 				'nodeExecuteAfterData Calculator',
 			];
 
-			const relayed = relay.relay([agentStarted, roundRecorded, toolStarted(0), toolCompleted(0)]);
+			relay.relay([agentStarted, roundRecorded, toolStarted(0), toolCompleted(0)]);
 
 			expect(timeline()).toEqual(relayedFirst);
 
 			read.resolve([modelCall('j1', 0, 30)]);
-			await relayed;
+			await journalReads();
 
 			expect(timeline()).toEqual([
 				...relayedFirst,
@@ -909,9 +909,9 @@ describe('EngineLifecycleEventPushRelay', () => {
 			const read = createDeferredPromise<StepJournalEntryDetail[]>();
 			vi.mocked(dataPlane.getStepJournal).mockReturnValueOnce(read.promise);
 
-			const relayed = relay.relay([agentStarted, agentCompleted, executionCompleted]);
+			relay.relay([agentStarted, agentCompleted, executionCompleted]);
 			read.resolve([modelCall('j2', 1, 300)]);
-			await relayed;
+			await journalReads();
 
 			expect(timeline()).toEqual([
 				'nodeExecuteBefore AI Agent',

@@ -45,9 +45,9 @@ export type EngineV2RunStart = {
 /** State needed to relay one execution's lifecycle events to the editor. */
 export class EngineV2PushSession {
 	/** Ordering counter for `nodeExecuteBefore`/`nodeExecuteAfter`; starts at 0. */
-	sequenceNumber = 0;
+	private sequenceNumber = 0;
 	/** Next `ITaskData.executionIndex` to hand out. */
-	nextExecutionIndex = 0;
+	private nextExecutionIndex = 0;
 	/** Step runs keyed by the engine's step id. */
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** The ids of the journal entries whose chat model or memory call is reported. */

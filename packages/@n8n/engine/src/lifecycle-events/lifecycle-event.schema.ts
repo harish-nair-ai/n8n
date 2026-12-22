@@ -23,12 +23,10 @@ const stepFields = {
 	iteration: z.number().int().nonnegative(),
 	at: z.string().datetime(),
 	/**
-	 * Only on the events of a spawned step: the step that declared its action,
-	 * and the round of that action. Absent for a graph step.
+	 * Only on the events of a spawned step: the step that declared its action.
+	 * Absent for a graph step.
 	 */
-	spawnedBy: z
-		.object({ stepId: z.string().min(1), round: z.number().int().nonnegative() })
-		.optional(),
+	spawnedBy: z.object({ stepId: z.string().min(1) }).optional(),
 };
 
 /**

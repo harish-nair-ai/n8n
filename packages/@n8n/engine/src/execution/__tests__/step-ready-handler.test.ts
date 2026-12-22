@@ -2670,7 +2670,7 @@ describe('StepReadyHandler lifecycle events', () => {
 		const announced = vi.mocked(publisher.publish).mock.calls.map(([e]) => e);
 		expect(announced.map((e) => e.type)).toEqual(['step:started', 'step:completed']);
 		for (const e of announced) {
-			expect(e).toMatchObject({ stepId: 'step-s', spawnedBy: { stepId: 'step-a', round: 2 } });
+			expect(e).toMatchObject({ stepId: 'step-s', spawnedBy: { stepId: 'step-a' } });
 		}
 		expect(announced[0]).toHaveProperty('actionContext', { call: 'call-1' });
 		expect(announced[1]).not.toHaveProperty('actionContext');

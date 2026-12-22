@@ -18,8 +18,6 @@ type ExecutionStarted = Extract<LifecycleEvent, { type: 'execution:started' }>;
 
 type StepStarted = Extract<LifecycleEvent, { type: 'step:started' }>;
 
-type StepOutcomeUpdate = Extract<LifecycleEvent, { type: 'step:completed' | 'step:failed' }>;
-
 /**
  * How a step settled. A completed step may have no outputs: the channel
  * sender drops them from the event when the frame is over its size limit.
@@ -53,19 +51,17 @@ export class EngineLifecycleEventPushRelay {
 	/**
 	 * Relays every event before this returns. The chat model calls and memory
 	 * calls of an agent step follow when their journal read ends, so a slow read
-	 * does not delay other events. Resolves when all journal reads ended.
+	 * does not delay other events.
 	 */
-	async relay(events: LifecycleEvent[]): Promise<void> {
-		const journalReports: Array<Promise<void>> = [];
+	relay(events: LifecycleEvent[]): void {
 		for (const update of events) {
 			const session = this.registry.get(update.executionId);
 			// No session means nothing is watching this run — safe to drop.
 			if (!session) continue;
 
 			this.isolate(update, () => this.relayOne(update, session));
-			journalReports.push(this.reportJournal(update, session));
+			void this.reportJournal(update, session);
 		}
-		await Promise.all(journalReports);
 	}
 
 	private async reportJournal(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> {
@@ -98,8 +94,12 @@ export class EngineLifecycleEventPushRelay {
 			case 'step:started':
 				return this.onStepStarted(update, session);
 			case 'step:completed':
+				return this.onStepSettled(update, session, {
+					status: 'success',
+					outputs: update.outputs && fromStepInputs(update.outputs),
+				});
 			case 'step:failed':
-				return this.onStepOutcome(update, session);
+				return this.onStepSettled(update, session, { status: 'error', error: update.error });
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
 			case 'step:round-recorded':
@@ -178,12 +178,7 @@ export class EngineLifecycleEventPushRelay {
 			// A resumed wait. Keep the first start time: the editor's logs drop a
 			// start that matches an existing run, and would keep a newer one as a
 			// stale "running" row.
-			this.messages.sendNodeExecuteBefore(
-				session,
-				update.executionId,
-				this.nodeNameOf(update, known),
-				known,
-			);
+			this.messages.sendNodeExecuteBefore(session, update.executionId, update.nodeName, known);
 			known.waiting = false;
 			return;
 		}
@@ -192,12 +187,7 @@ export class EngineLifecycleEventPushRelay {
 		const run =
 			this.agentRuns.openToolCallRun(update, session) ??
 			session.openStepRun(update, Date.parse(update.at));
-		this.messages.sendNodeExecuteBefore(
-			session,
-			update.executionId,
-			this.nodeNameOf(update, run),
-			run,
-		);
+		this.messages.sendNodeExecuteBefore(session, update.executionId, update.nodeName, run);
 	}
 
 	/**
@@ -205,17 +195,18 @@ export class EngineLifecycleEventPushRelay {
 	 * large for the event reports success without data. The editor gets the
 	 * data when it loads the execution at the end.
 	 */
-	private onStepOutcome(update: StepOutcomeUpdate, session: EngineV2PushSession): void {
-		const run = this.runFor(update, session);
-		if (run.settled) return;
+	private onStepSettled(
+		update: StepUpdate,
+		session: EngineV2PushSession,
+		outcome: StepOutcome,
+	): void {
+		const started = session.steps.get(update.stepId);
+		if (started?.settled) return;
 
-		const outputs = update.type === 'step:completed' ? update.outputs : undefined;
-		this.sendReport(update.executionId, this.nodeNameOf(update, run), run, session, {
+		const run = this.runFor(update, session);
+		this.sendReport(update.executionId, update.nodeName, run, session, {
 			executionTime: this.executionTimeOf(update, run),
-			report:
-				update.type === 'step:completed'
-					? { status: 'success', outputs: outputs ? fromStepInputs(outputs) : undefined }
-					: { status: 'error', error: update.error },
+			report: outcome,
 		});
 
 		run.settled = true;
@@ -230,7 +221,7 @@ export class EngineLifecycleEventPushRelay {
 		if (started?.settled || started?.waiting) return;
 
 		const run = this.runFor(update, session);
-		this.sendReport(update.executionId, this.nodeNameOf(update, run), run, session, {
+		this.sendReport(update.executionId, update.nodeName, run, session, {
 			executionTime: this.executionTimeOf(update, run),
 			report: { status: 'waiting' },
 		});
@@ -241,11 +232,6 @@ export class EngineLifecycleEventPushRelay {
 	/** The run `step:started` opened, or a new one so a lost start loses nothing else. */
 	private runFor(update: StepUpdate, session: EngineV2PushSession): EngineV2StepRun {
 		return session.steps.get(update.stepId) ?? session.openStepRun(update, Date.parse(update.at));
-	}
-
-	/** A tool call shows under the name of its sub-node. */
-	private nodeNameOf(update: StepUpdate, run: EngineV2StepRun): string {
-		return run.action?.nodeName ?? update.nodeName;
 	}
 
 	private executionTimeOf(update: StepUpdate, run: EngineV2StepRun): number {

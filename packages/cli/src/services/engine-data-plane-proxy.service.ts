@@ -13,6 +13,7 @@ import type {
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
 	StepJournalEntryDetail,
+	StepJournalFilter,
 } from '@n8n/engine';
 import { OperationalError, UserError } from '@n8n/errors';
 
@@ -100,7 +101,7 @@ export interface EngineDataPlaneProvider {
 	getStepJournal(
 		executionId: ExecutionIdV2,
 		stepId: string,
-		filter: { attempt: number; round?: number },
+		filter: StepJournalFilter,
 	): Promise<StepJournalEntryDetail[]>;
 
 	/** `undefined` when the data plane holds no execution under that id. */
@@ -187,7 +188,7 @@ export class EngineDataPlaneProxyService implements EngineDataPlaneProvider {
 	async getStepJournal(
 		executionId: ExecutionIdV2,
 		stepId: string,
-		filter: { attempt: number; round?: number },
+		filter: StepJournalFilter,
 	): Promise<StepJournalEntryDetail[]> {
 		if (!this.provider) return [];
 

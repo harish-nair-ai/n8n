@@ -19,6 +19,7 @@ import type {
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
 	StepJournalEntryDetail,
+	StepJournalFilter,
 	StepJournalResponse,
 } from '@n8n/engine';
 import { mintIdentityToken, parseApprovalCallback } from '@n8n/engine';
@@ -150,7 +151,7 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 	async getStepJournal(
 		executionId: ExecutionIdV2,
 		stepId: string,
-		filter: { attempt: number; round?: number },
+		filter: StepJournalFilter,
 	): Promise<StepJournalEntryDetail[]> {
 		const response = await this.http.request<StepJournalResponse | EngineErrorResponse>({
 			url: `/api/workflow-executions/${encodeURIComponent(executionId)}/steps/${encodeURIComponent(stepId)}/journal`,
@@ -166,7 +167,7 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		});
 
 		if (response.statusCode >= 300) {
-			throw this.toReadError('the step journal', response.statusCode, response.body);
+			throw this.toJournalReadError(response.statusCode, response.body);
 		}
 
 		return (response.body as StepJournalResponse).entries;
@@ -293,16 +294,16 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 	}
 
 	/**
-	 * Maps the failure of a step read. `toError` maps a 400 or a 501 to a refused
-	 * start, but a read route uses them for a bad step id or query.
+	 * Maps the failure of a step journal read. `toError` maps a 400 to a refused
+	 * start, but the journal route uses it for a bad step id or query.
 	 */
-	private toReadError(subject: string, statusCode: number, body: unknown): OperationalError {
+	private toJournalReadError(statusCode: number, body: unknown): OperationalError {
 		const { error, reason } = this.parseErrorResponse(body);
 		const detail = reason ?? error;
 		const suffix = detail ? `: ${detail}` : '';
 
 		if (statusCode === 400)
-			return new OperationalError(`Engine refused to read ${subject}${suffix}`);
+			return new OperationalError(`Engine refused to read the step journal${suffix}`);
 		return new OperationalError(`Engine responded with ${statusCode}${suffix}`);
 	}
 

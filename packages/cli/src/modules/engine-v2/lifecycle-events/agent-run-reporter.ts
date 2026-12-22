@@ -75,7 +75,8 @@ export class AgentRunReporter {
 	/**
 	 * Reports each chat model call and memory call of the entries that the
 	 * editor does not have yet, under the run of the step that wrote it. A
-	 * step that waits and resumes writes the same entries again.
+	 * failed step reads all rounds of its attempt again, and an event can be
+	 * delivered twice.
 	 */
 	sendJournalRuns(
 		executionId: string,

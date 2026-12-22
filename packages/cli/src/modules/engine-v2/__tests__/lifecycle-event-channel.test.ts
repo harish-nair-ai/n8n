@@ -229,7 +229,7 @@ describe('createLifecycleEventCodec', () => {
 		const codec = createLifecycleEventCodec(mockLogger(), 512);
 		const started = {
 			...stepStarted('exec-1', 'step-1'),
-			spawnedBy: { stepId: 'step-0', round: 0 },
+			spawnedBy: { stepId: 'step-0' },
 		};
 
 		const frameResult = codec.serialize({
