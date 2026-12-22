@@ -4,15 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WorkflowExecution, WorkflowStepExecution } from '../entities';
 import { TypeOrmExecutionViewStore } from '../typeorm-execution-view-store';
 
-function makeQueryBuilder(result: { getRawOne?: unknown; getRawMany?: unknown }) {
+function makeQueryBuilder(rows: unknown[]) {
 	return {
 		select: vi.fn().mockReturnThis(),
 		from: vi.fn().mockReturnThis(),
 		where: vi.fn().mockReturnThis(),
 		andWhere: vi.fn().mockReturnThis(),
 		orderBy: vi.fn().mockReturnThis(),
-		getRawOne: vi.fn().mockResolvedValue(result.getRawOne),
-		getRawMany: vi.fn().mockResolvedValue(result.getRawMany),
+		getRawMany: vi.fn().mockResolvedValue(rows),
 	};
 }
 
@@ -53,25 +52,6 @@ describe('TypeOrmExecutionViewStore', () => {
 		);
 	});
 
-	it('reads one step by its id and the id of its execution', async () => {
-		const step = { id: 'step-a' };
-		const query = makeQueryBuilder({ getRawOne: { step } });
-		const store = makeStore({ createQueryBuilder: vi.fn().mockReturnValue(query) });
-
-		expect(await store.loadStepView('exec-1', 'step-a')).toBe(step);
-		expect(query.where).toHaveBeenCalledWith('step.id = :stepId', { stepId: 'step-a' });
-		expect(query.andWhere).toHaveBeenCalledWith('step.execution_id = :executionId', {
-			executionId: 'exec-1',
-		});
-	});
-
-	it('reads no step when the execution has no step with that id', async () => {
-		const query = makeQueryBuilder({ getRawOne: undefined });
-		const store = makeStore({ createQueryBuilder: vi.fn().mockReturnValue(query) });
-
-		expect(await store.loadStepView('exec-1', 'step-a')).toBeUndefined();
-	});
-
 	it.each([
 		['with a round', { attempt: 2, round: 1 }, true],
 		['without a round', { attempt: 2 }, false],
@@ -79,7 +59,7 @@ describe('TypeOrmExecutionViewStore', () => {
 		'reads the journal entries of one step %s, in the order of the writes',
 		async (_name, filter, byRound) => {
 			const entry = { id: 'entry-1' };
-			const query = makeQueryBuilder({ getRawMany: [{ entry }] });
+			const query = makeQueryBuilder([{ entry }]);
 			const store = makeStore({
 				manager: { createQueryBuilder: vi.fn().mockReturnValue(query) },
 			});

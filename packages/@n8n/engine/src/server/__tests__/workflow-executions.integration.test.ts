@@ -980,76 +980,6 @@ describe('GET /api/workflow-executions/:id (integration)', () => {
 	});
 });
 
-describe('GET /api/workflow-executions/:id/steps/:stepId (integration)', () => {
-	async function createExecution(): Promise<string> {
-		const response = await request(url)
-			.post('/api/workflow-executions')
-			.set(authHeader())
-			.send(startBody({ callerContext: { hostMode: 'manual' }, mode: 'manual' }));
-		return (response.body as { executionId: string }).executionId;
-	}
-
-	async function createStep(step: Partial<WorkflowStepExecution>): Promise<string> {
-		const stepRepo = dataSource.getRepository(WorkflowStepExecution);
-		const { id } = await stepRepo.save(stepRepo.create({ iteration: 0, ...step }));
-		return id;
-	}
-
-	const getStep = (executionId: string, stepId: string) =>
-		request(url).get(`/api/workflow-executions/${executionId}/steps/${stepId}`).set(authHeader());
-
-	it('returns the step as the full read reports it', async () => {
-		const executionId = await createExecution();
-		const stepId = await createStep({
-			executionId,
-			nodeId: 'a',
-			status: 'completed',
-			outputs: [[{ json: { hello: 'world' } }]],
-		});
-
-		const response = await getStep(executionId, stepId);
-		const full = await request(url)
-			.get(`/api/workflow-executions/${executionId}`)
-			.query({ includeSteps: 'true' })
-			.set(authHeader());
-
-		expect(response.status).toBe(200);
-		expect(response.body).toMatchObject({
-			id: stepId,
-			nodeId: 'a',
-			kind: 'graph',
-			status: 'completed',
-			outputs: [[{ json: { hello: 'world' } }]],
-			error: null,
-		});
-		expect((full.body as { steps: unknown[] }).steps).toEqual([response.body]);
-	});
-
-	it('returns 404 not_found for a step of another execution', async () => {
-		const executionId = await createExecution();
-		const stepId = await createStep({
-			executionId: await createExecution(),
-			nodeId: 'a',
-			status: 'running',
-		});
-
-		const response = await getStep(executionId, stepId);
-
-		expect(response.status).toBe(404);
-		expect((response.body as { error: string }).error).toBe('not_found');
-	});
-
-	it.each([
-		['execution id', 'not-a-uuid', generateId()],
-		['step id', generateId(), 'not-a-uuid'],
-	])('returns 400 invalid_request for a non-uuid %s', async (_name, executionId, stepId) => {
-		const response = await getStep(executionId, stepId);
-
-		expect(response.status).toBe(400);
-		expect((response.body as { error: string }).error).toBe('invalid_request');
-	});
-});
-
 describe('GET /api/workflow-executions/:id/steps/:stepId/journal (integration)', () => {
 	async function createExecution(): Promise<string> {
 		const response = await request(url)
@@ -1132,8 +1062,11 @@ describe('GET /api/workflow-executions/:id/steps/:stepId/journal (integration)',
 		expect((response.body as { error: string }).error).toBe('invalid_request');
 	});
 
-	it('returns 400 invalid_request for a non-uuid step id', async () => {
-		const response = await getJournal(generateId(), 'not-a-uuid', { attempt: '1' });
+	it.each([
+		['execution id', 'not-a-uuid', generateId()],
+		['step id', generateId(), 'not-a-uuid'],
+	])('returns 400 invalid_request for a non-uuid %s', async (_name, executionId, stepId) => {
+		const response = await getJournal(executionId, stepId, { attempt: '1' });
 
 		expect(response.status).toBe(400);
 		expect((response.body as { error: string }).error).toBe('invalid_request');

@@ -7,7 +7,6 @@ import {
 	createFindLatestExecutionHandler,
 	createGetExecutionHandler,
 	createGetExecutionProgressHandler,
-	createGetStepHandler,
 	createGetStepJournalHandler,
 	createSearchExecutionsHandler,
 } from './workflow-executions.handlers';
@@ -93,7 +92,6 @@ export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterTy
 
 	router.get('/:id', createGetExecutionHandler(deps.executionQuery));
 	router.get('/:id/progress', createGetExecutionProgressHandler(deps.executionQuery));
-	router.get('/:id/steps/:stepId', createGetStepHandler(deps.executionQuery));
 	router.get('/:id/steps/:stepId/journal', createGetStepJournalHandler(deps.executionQuery));
 	router.post('/:id/cancel', createCancelExecutionHandler(deps.cancelExecution));
 

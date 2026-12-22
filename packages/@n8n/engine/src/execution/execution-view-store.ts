@@ -244,12 +244,6 @@ export interface ExecutionViewStore {
 	loadExecutionProgressView(id: string): Promise<ExecutionProgressView>;
 
 	/**
-	 * Read view of one step of an execution, or `undefined` when the execution
-	 * has no step with that id.
-	 */
-	loadStepView(executionId: string, stepId: string): Promise<StepView | undefined>;
-
-	/**
 	 * The journal entries of one step of an execution that match `filter`, in
 	 * the order of `id`, which is the order of the writes. Empty when none match.
 	 */

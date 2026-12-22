@@ -227,21 +227,6 @@ function parseStepIds(req: Request, res: Response): { id: string; stepId: string
 	return null;
 }
 
-/** One step of the execution, as `GET /:id?includeSteps=true` reports it. */
-export function createGetStepHandler(executionQuery: ExecutionQueryService): RequestHandler {
-	return async (req, res) => {
-		const ids = parseStepIds(req, res);
-		if (ids === null) return;
-
-		const step = await executionQuery.getStep(ids.id, ids.stepId);
-		if (!step) {
-			fail(res, 404, { error: 'not_found' });
-			return;
-		}
-		res.status(200).json(toStepDetail(step));
-	};
-}
-
 /**
  * The journal entries of one step for one attempt, and for one round when the
  * query sets it. An empty list when none match, also for an unknown step.
