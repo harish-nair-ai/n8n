@@ -167,7 +167,9 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		});
 
 		if (response.statusCode >= 300) {
-			throw this.toJournalReadError(response.statusCode, response.body);
+			throw new OperationalError(
+				`Engine responded with ${response.statusCode} to a step journal read`,
+			);
 		}
 
 		return (response.body as StepJournalResponse).entries;
@@ -291,20 +293,6 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 			);
 		}
 		return parsed.data.status;
-	}
-
-	/**
-	 * Maps the failure of a step journal read. `toError` maps a 400 to a refused
-	 * start, but the journal route uses it for a bad step id or query.
-	 */
-	private toJournalReadError(statusCode: number, body: unknown): OperationalError {
-		const { error, reason } = this.parseErrorResponse(body);
-		const detail = reason ?? error;
-		const suffix = detail ? `: ${detail}` : '';
-
-		if (statusCode === 400)
-			return new OperationalError(`Engine refused to read the step journal${suffix}`);
-		return new OperationalError(`Engine responded with ${statusCode}${suffix}`);
 	}
 
 	private toError(statusCode: number, body: unknown): Error {

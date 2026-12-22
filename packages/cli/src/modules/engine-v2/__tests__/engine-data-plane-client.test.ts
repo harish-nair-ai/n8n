@@ -340,38 +340,23 @@ describe('EngineDataPlaneClient', () => {
 			expect(http.request).toHaveBeenCalledWith(expect.objectContaining({ qs: { attempt: '3' } }));
 		});
 
-		it('throws on an engine failure, a 404 included', async () => {
-			respondWith(404, { error: 'not_found' });
+		it.each([400, 404, 501])(
+			'throws an operational error with the status code on a %i, not a rejected workflow',
+			async (statusCode) => {
+				respondWith(statusCode, { error: 'any' });
 
-			await expect(client.getStepJournal(EXECUTION_ID, STEP_ID, { attempt: 1 })).rejects.toThrow(
-				OperationalError,
-			);
-		});
+				const error = await client
+					.getStepJournal(EXECUTION_ID, STEP_ID, { attempt: 1 })
+					.catch((e: unknown) => e);
 
-		it('reports a refused query as a refused read, not as a rejected workflow', async () => {
-			respondWith(400, { error: 'invalid_request', reason: 'attempt must be a number' });
-
-			const error = await client
-				.getStepJournal(EXECUTION_ID, STEP_ID, { attempt: 1 })
-				.catch((e: unknown) => e);
-
-			expect(error).not.toBeInstanceOf(EngineRejectedWorkflowError);
-			expect(error).toHaveProperty(
-				'message',
-				'Engine refused to read the step journal: attempt must be a number',
-			);
-		});
-
-		it('does not report a 501 as an unsupported workflow', async () => {
-			respondWith(501, { error: 'unimplemented' });
-
-			const error = await client
-				.getStepJournal(EXECUTION_ID, STEP_ID, { attempt: 1 })
-				.catch((e: unknown) => e);
-
-			expect(error).not.toBeInstanceOf(EngineRejectedWorkflowError);
-			expect(error).toHaveProperty('message', 'Engine responded with 501: unimplemented');
-		});
+				expect(error).toBeInstanceOf(OperationalError);
+				expect(error).not.toBeInstanceOf(EngineRejectedWorkflowError);
+				expect(error).toHaveProperty(
+					'message',
+					`Engine responded with ${statusCode} to a step journal read`,
+				);
+			},
+		);
 	});
 
 	describe('findLatestExecution', () => {
